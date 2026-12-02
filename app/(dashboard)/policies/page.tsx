@@ -4,6 +4,7 @@ import { ModuleEmptyCharacter } from "@/components/ui/characters";
 import { MiniStat, StatRow } from "@/components/ui/mini-stat";
 import { addPolicy } from "@/lib/actions/policies";
 import { getInsurers } from "@/lib/data/lookups";
+import { getMasterDropdownBundle } from "@/lib/data/masters";
 import { getPolicies } from "@/lib/data/policies";
 import {
   CATEGORY_OPTIONS,
@@ -18,7 +19,11 @@ import { requirePermission } from "@/lib/rbac/server";
 
 export default async function PoliciesPage() {
   const staff = await requirePermission("policies.view");
-  const [{ rows, totalCount, stats }, insurers] = await Promise.all([getPolicies(), getInsurers()]);
+  const [{ rows, totalCount, stats }, insurers, masterDropdowns] = await Promise.all([
+    getPolicies(),
+    getInsurers(),
+    getMasterDropdownBundle(),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -33,7 +38,6 @@ export default async function PoliciesPage() {
         index={4}
         rows={rows}
         totalCount={totalCount}
-        truncatedAction={{ href: "/data-grid", label: "Open Data Grid for all records" }}
         exportName="policies"
         emptyLabel="No policies yet"
         emptyIllustration={<ModuleEmptyCharacter variant="policies" />}
@@ -78,7 +82,11 @@ export default async function PoliciesPage() {
             { name: "planType", label: "Plan type" },
             { name: "holderName", label: "Policy holder name" },
             { name: "holderAddress", label: "Holder address", full: true },
-            ...vehicleFields(true),
+            ...vehicleFields(true, {
+              fuelTypes: masterDropdowns.fuelTypes,
+              manufacturers: masterDropdowns.manufacturers,
+              cities: masterDropdowns.cities,
+            }),
 
 
             {

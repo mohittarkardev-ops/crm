@@ -60,17 +60,54 @@ const VEHICLE_GROUP_OPTIONS: Option[] = [
   { value: "CV", label: "Commercial vehicle (CV)" },
 ];
 
+export type VehicleFieldMasters = {
+  fuelTypes?: string[];
+  manufacturers?: string[];
+  cities?: { name: string; rtoCode: string }[];
+  currentMake?: string | null;
+  currentFuel?: string | null;
+  currentRto?: string | null;
+};
+
+function selectWithCurrent(items: string[], current?: string | null, placeholder = "Select…"): Option[] {
+  const opts: Option[] = [{ value: "", label: placeholder }, ...items.map((v) => ({ value: v, label: v }))];
+  const clean = (current ?? "").trim();
+  if (clean && !opts.some((o) => o.value.toLowerCase() === clean.toLowerCase())) {
+    opts.splice(1, 0, { value: clean, label: clean });
+  }
+  return opts;
+}
+
 /**
  * Vehicle fields for Add Policy and Edit Policy. In the Add form they appear only when the category is Car or
  * Two Wheeler (`onlyForVehicles`); the Edit form includes them only for policies that are vehicles.
+ * When `masters` is supplied, Make, Fuel type, and RTO/City render as standardized Master dropdowns.
  */
-export function vehicleFields(onlyForVehicles: boolean): FieldDef[] {
+export function vehicleFields(onlyForVehicles: boolean, masters?: VehicleFieldMasters): FieldDef[] {
+  const hasMfgs = Boolean(masters?.manufacturers && masters.manufacturers.length > 0);
+  const hasFuels = Boolean(masters?.fuelTypes && masters.fuelTypes.length > 0);
+  const hasCities = Boolean(masters?.cities && masters.cities.length > 0);
+
   const fields: FieldDef[] = [
     { name: "vehicleRegNo", label: "Vehicle registration no." },
     { name: "vehicleGroup", label: "Vehicle group", type: "select", options: VEHICLE_GROUP_OPTIONS },
-    { name: "vehicleMake", label: "Make" },
+    hasMfgs
+      ? {
+          name: "vehicleMake",
+          label: "Make",
+          type: "select",
+          options: selectWithCurrent(masters!.manufacturers!, masters?.currentMake, "Select manufacturer"),
+        }
+      : { name: "vehicleMake", label: "Make" },
     { name: "vehicleModel", label: "Model" },
-    { name: "vehicleFuel", label: "Fuel type" },
+    hasFuels
+      ? {
+          name: "vehicleFuel",
+          label: "Fuel type",
+          type: "select",
+          options: selectWithCurrent(masters!.fuelTypes!, masters?.currentFuel, "Select fuel type"),
+        }
+      : { name: "vehicleFuel", label: "Fuel type" },
     { name: "vehicleMfy", label: "Manufacturing year" },
     { name: "vehicleRegnDate", label: "Registration date", type: "date", maxToday: true },
     { name: "vehicleChassis", label: "Chassis no." },
@@ -80,7 +117,18 @@ export function vehicleFields(onlyForVehicles: boolean): FieldDef[] {
     { name: "idv", label: "IDV (₹)", type: "number" },
     { name: "saodDueDate", label: "Own-damage (SAOD) due date", type: "date" },
     { name: "tpDueDate", label: "Third-party (TP) due date", type: "date" },
-    { name: "rtoLocation", label: "RTO location" },
+    hasCities
+      ? {
+          name: "rtoLocation",
+          label: "RTO / City",
+          type: "select",
+          options: selectWithCurrent(
+            masters!.cities!.map((c) => `${c.name} (${c.rtoCode})`),
+            masters?.currentRto,
+            "Select city / RTO",
+          ),
+        }
+      : { name: "rtoLocation", label: "RTO location" },
     { name: "pin", label: "PIN" },
     { name: "pin2", label: "Second PIN" },
   ];

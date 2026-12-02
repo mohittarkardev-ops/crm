@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  calculateMotorQuote,
+  matchAddonRate,
+  matchDiscountRange,
+  type AddonRateRule,
+  type DiscountRule,
+} from "@/lib/quote-calculator";
+
+test("1. SAOD quote calculation matches Indian motor insurance math", () => {
+  // Reference example: IDV 479400, Tariff 3.191%, Discount 75%, NCB 20%, AddOn 0.52%, Fix 986, GST 18%
+  const q = calculateMotorQuote({
+    idv: 479400,
+    tariffRate: 3.191,
+    discountPercent: 75,
+    ncbPercent: 20,
+    addonRatePercent: 0.52,
+    fixedBenefit: 986,
+    policyType: "SAOD",
+    gstPercent: 18,
+  });
+
+  assert.equal(q.basicOdPremium, 15298);
+  assert.equal(q.discountAmount, 11474);
+  assert.equal(q.grossOdPremium, 3824);
+  assert.equal(q.ncbAmount, 765);
+  assert.equal(q.finalOdPremium, 3059);
+  assert.equal(q.addonPremium, 2493);
+  assert.equal(q.subtotalBeforeGst, 3059 + 2493 + 986);
+  assert.equal(q.gstAmount, 1177);
+  assert.equal(q.finalPayablePremium, 7715);
+});
+
+test("2. Package policy includes TP, PA to Owner, and Accessories", () => {
+  const q = calculateMotorQuote({
+    idv: 500000,
+    tariffRate: 3.191,
+    discountPercent: 50,
+    ncbPercent: 20,
+    addonRatePercent: 0.5,
+    fixedBenefit: 499,
+    policyType: "Package",
+    gstPercent: 18,
+    thirdPartyPremium: 3416,
+    paToOwner: 320,
+    addPaToOwner: true,
+  });
+
+  assert.equal(q.tpAndAccessoriesTotal, 3736);
+  assert.ok(q.finalPayablePremium > 10000);
+});
+
+test("3. matchAddonRate picks most specific matching rule", () => {
+  const rules: AddonRateRule[] = [
+    {
+      id: "1",
+      company_name: "TATA AIG GIC LTD",
+      manufacturer_name: null,
+      model: null,
+      segment: null,
+      fuel_type: null,
+      vehicle_age: 1,
+      addon_plan: "ZCE",
+      rate: 0.45,
+      ncb: null,
+      city: null,
+      is_active: true,
+    },
+    {
+      id: "2",
+      company_name: "TATA AIG GIC LTD",
+      manufacturer_name: "MARUTI MOTOR LTD",
+      model: "SWIFT",
+      segment: null,
+      fuel_type: "PETROL",
+      vehicle_age: 1,
+      addon_plan: "ZCE",
+      rate: 0.52,
+      ncb: 20,
+      city: "RAJKOT",
+      is_active: true,
+    },
+  ];
+
+  const rate = matchAddonRate(rules, {
+    companyName: "TATA AIG GIC LTD",
+    addonPlan: "ZCE",
+    manufacturer: "MARUTI MOTOR LTD",
+    model: "SWIFT",
+    fuelType: "PETROL",
+    city: "RAJKOT",
+    ncb: 20,
+    vehicleAge: 1,
+  });
+  assert.equal(rate, 0.52);
+});
+
+test("4. matchDiscountRange returns min and max discount bounds", () => {
+  const rules: DiscountRule[] = [
+    {
+      id: "d1",
+      company_name: "GO DIGIT GENERAL INSURANCE LTD",
+      manufacturer_name: "MARUTI MOTOR LTD",
+      model: null,
+      segment: null,
+      fuel_type: null,
+      vehicle_age: 1,
+      min_discount: 75,
+      max_discount: 85,
+      ncb: null,
+      city: null,
+      is_active: true,
+    },
+  ];
+
+  const range = matchDiscountRange(rules, {
+    companyName: "GO DIGIT GENERAL INSURANCE LTD",
+    manufacturer: "MARUTI MOTOR LTD",
+    vehicleAge: 1,
+  });
+  assert.deepEqual(range, { minDiscount: 75, maxDiscount: 85 });
+});

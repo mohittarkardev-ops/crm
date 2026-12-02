@@ -12,8 +12,24 @@ import {
   RefreshCcw,
   MessageSquareQuote,
   Wallet,
-  TableProperties,
   UploadCloud,
+  Layers,
+  Database,
+  Building2,
+  MapPin,
+  Factory,
+  CarFront,
+  Fuel,
+  FileBadge2,
+  Shield,
+  Percent,
+  Receipt,
+  PackagePlus,
+  BadgePercent,
+  ListChecks,
+  UserCheck,
+  UserPlus,
+  ClipboardCheck,
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionKey } from "@/lib/rbac/permissions";
@@ -36,9 +52,11 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/claims", label: "Claims", icon: Wallet, permission: "claims.view" },
   { href: "/incentives", label: "Incentives", icon: Award, permission: "incentives.view" },
   { href: "/quotes", label: "Quote Requests", icon: MessageSquareQuote, permission: "quotes.view" },
+  { href: "/leads", label: "Leads", icon: UserPlus, permission: "masters.view" },
+  { href: "/allocation", label: "Allocation", icon: UserCheck, permission: "masters.manage" },
+  { href: "/converted", label: "Converted Leads", icon: ClipboardCheck, permission: "masters.view" },
 
   // Tools & Analytics
-  { href: "/data-grid", label: "Data Grid", icon: TableProperties, permission: "datagrid.view" },
   { href: "/import", label: "Data Transfer", icon: UploadCloud, permission: "import.view" },
   { href: "/reports", label: "Reports", icon: BarChart3, permission: "reports.view" },
 
@@ -49,6 +67,24 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/ads", label: "Ad Controls", icon: ShieldCheck, permission: "ads.view" },
 ];
 
+export const MASTER_ITEMS: NavItem[] = [
+  { href: "/masters/data", label: "Master Data", icon: Database, permission: "masters.view" },
+  { href: "/masters/company", label: "Company", icon: Building2, permission: "masters.view" },
+  { href: "/masters/city", label: "City", icon: MapPin, permission: "masters.view" },
+  { href: "/masters/manufacturer", label: "Manufacturer", icon: Factory, permission: "masters.view" },
+  { href: "/masters/model-variant", label: "Model / Variant", icon: CarFront, permission: "masters.view" },
+  { href: "/masters/fuel-type", label: "Fuel Type", icon: Fuel, permission: "masters.view" },
+  { href: "/masters/policy-type", label: "Policy Type", icon: FileBadge2, permission: "masters.view" },
+  { href: "/masters/insurance-type", label: "Insurance Type", icon: Shield, permission: "masters.view" },
+  { href: "/masters/policy-coverage", label: "Policy Coverage", icon: ShieldCheck, permission: "masters.view" },
+  { href: "/masters/ncb", label: "NCB", icon: Percent, permission: "masters.view" },
+  { href: "/masters/gst", label: "GST", icon: Receipt, permission: "masters.view" },
+  { href: "/masters/addon", label: "AddOn", icon: PackagePlus, permission: "masters.view" },
+  { href: "/masters/addon-plan", label: "AddOn Plan", icon: Layers, permission: "masters.view" },
+  { href: "/masters/discount", label: "Discount", icon: BadgePercent, permission: "masters.view" },
+  { href: "/masters/status", label: "Status", icon: ListChecks, permission: "masters.view" },
+];
+
 export const SETTINGS_ITEM: NavItem = {
   href: "/settings",
   label: "Settings",
@@ -56,7 +92,7 @@ export const SETTINGS_ITEM: NavItem = {
   permission: "settings.view",
 };
 
-export const ALL_NAV_ITEMS: NavItem[] = [...NAV_ITEMS, SETTINGS_ITEM];
+export const ALL_NAV_ITEMS: NavItem[] = [...NAV_ITEMS, ...MASTER_ITEMS, SETTINGS_ITEM];
 
 export function findNavItem(pathname: string): NavItem | undefined {
   if (pathname === "/") return NAV_ITEMS[0];

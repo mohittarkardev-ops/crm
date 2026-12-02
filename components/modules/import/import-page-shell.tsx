@@ -42,10 +42,10 @@ export function ImportPageShell({
         />
         <p className="text-xs text-ink-muted">
           {activeTab === "import"
-            ? "Upload bulk policy matrices with automatic column synonym mapping."
+            ? "Upload bulk vehicle & lead spreadsheets into Master Data with automatic column mapping."
             : activeTab === "lookup"
-            ? "Look up and export vehicle policies by registration numbers."
-            : "Review and rollback previous bulk import batches."}
+            ? "Look up and export Master Data records by registration numbers."
+            : "Review and rollback previous Master Data import batches."}
         </p>
       </div>
 

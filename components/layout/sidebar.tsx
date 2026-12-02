@@ -1,20 +1,21 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { ChevronDown, Layers, LogOut } from "lucide-react";
 import { signOut } from "@/app/login/actions";
 import { SidebarShieldEmblem } from "@/components/ui/characters";
 import { cn } from "@/lib/cn";
 import type { NavBadgeCounts } from "@/lib/data/nav-badges";
-import { NAV_ITEMS, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { MASTER_ITEMS, NAV_ITEMS, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
 import type { PermissionKey } from "@/lib/rbac/permissions";
 
 const GROUPS: NavItem[][] = [
-  NAV_ITEMS.slice(0, 6), // Core Operations
-  NAV_ITEMS.slice(6, 9), // Tools & Analytics
-  NAV_ITEMS.slice(9),    // Platform & Communications
-  [SETTINGS_ITEM],       // Settings
+  NAV_ITEMS.slice(0, 10), // Core Operations
+  NAV_ITEMS.slice(10, 13), // Tools & Analytics
+  NAV_ITEMS.slice(13),     // Platform & Communications
+  [SETTINGS_ITEM],        // Settings
 ];
 
 function isActive(pathname: string, href: string) {
@@ -76,6 +77,9 @@ export function Sidebar({ allowed, badges }: { allowed: PermissionKey[]; badges?
   const pathname = usePathname();
   const visible = (item: NavItem) => allowed.includes(item.permission);
   const groups = GROUPS.map((group) => group.filter(visible)).filter((group) => group.length > 0);
+  const visibleMasters = MASTER_ITEMS.filter(visible);
+  const onMastersRoute = pathname.startsWith("/masters");
+  const [mastersOpen, setMastersOpen] = useState(onMastersRoute);
   const mobileItems = NAV_ITEMS.slice(0, 5).filter(visible);
 
   const getBadgeCount = (href: string): number | undefined => {
@@ -99,7 +103,7 @@ export function Sidebar({ allowed, badges }: { allowed: PermissionKey[]; badges?
         </Link>
 
         <nav aria-label="Main" className="flex-1 overflow-y-auto pr-0.5">
-          {groups.map((group, i) => (
+          {groups.slice(0, 3).map((group, i) => (
             <div key={i} className={cn("space-y-0.5", i > 0 && "mt-2 border-t border-divider pt-2")}>
               {group.map((item) => (
                 <NavLink
@@ -111,6 +115,58 @@ export function Sidebar({ allowed, badges }: { allowed: PermissionKey[]; badges?
               ))}
             </div>
           ))}
+
+          {visibleMasters.length > 0 && (
+            <div className="mt-2 border-t border-divider pt-2">
+              <button
+                type="button"
+                aria-expanded={mastersOpen}
+                onClick={() => setMastersOpen((v) => !v)}
+                className={cn(
+                  ROW,
+                  "justify-between",
+                  onMastersRoute
+                    ? "bg-sidebar-active/80 font-semibold text-ink"
+                    : "text-ink-muted hover:bg-sidebar-active/60 hover:text-ink",
+                )}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Layers size={16} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">Master</span>
+                </span>
+                <ChevronDown
+                  size={14}
+                  strokeWidth={1.75}
+                  className={cn("shrink-0 text-ink-muted transition-transform duration-150", mastersOpen && "rotate-180 text-ink")}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {mastersOpen && (
+                <div className="mt-1 ml-3 space-y-0.5 border-l border-divider pl-2">
+                  {visibleMasters.map((item) => (
+                    <NavLink
+                      key={item.href}
+                      item={item}
+                      active={isActive(pathname, item.href)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {groups[3] && groups[3].length > 0 && (
+            <div className="mt-2 border-t border-divider pt-2 space-y-0.5">
+              {groups[3].map((item) => (
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  active={isActive(pathname, item.href)}
+                />
+              ))}
+            </div>
+          )}
         </nav>
 
         <form action={signOut} className="mt-2.5 border-t border-divider pt-2.5">

@@ -123,8 +123,16 @@ export const MODULES = [
     label: "Data Transfer",
     permissions: [
       { key: "import.view", label: "Open bulk import and lookup tools", adminOnly: true },
-      { key: "import.import", label: "Bulk import policies (CSV/Excel/JSON)", adminOnly: true },
+      { key: "import.import", label: "Bulk import master data (CSV/Excel/JSON)", adminOnly: true },
       { key: "import.lookup", label: "Bulk lookup vehicle exporter", adminOnly: true },
+    ],
+  },
+  {
+    key: "masters",
+    label: "Masters",
+    permissions: [
+      { key: "masters.view", label: "View master tables and master data" },
+      { key: "masters.manage", label: "Create, edit, import and delete master records", adminOnly: true },
     ],
   },
   {

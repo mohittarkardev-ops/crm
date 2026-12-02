@@ -28,9 +28,9 @@ interface ColumnMapperProps {
   customFields: { key: string; label: string }[];
 }
 
-// Synonyms map to auto-suggest target fields from raw headers
+// Synonyms map to auto-suggest Master Data target fields from raw headers
 const SYNONYMS: Record<string, string[]> = {
-  vehicle_reg_no: [
+  registration_no: [
     "reg no", "registration no", "registration number", "reg_no", "vehicle no",
     "vehicle_no", "vehicleno", "rc no", "registration_no", "vehicle registration no",
     "vehicle reg no", "regno",
@@ -39,54 +39,47 @@ const SYNONYMS: Record<string, string[]> = {
     "owner name", "owner", "customer name", "name", "customer", "insured name",
     "client name", "holder name", "holder_name", "insured",
   ],
-  holder_mobile: [
-    "mobile", "mobile number", "contact", "phone", "contact number", "mobile_number",
-    "customer mobile", "phone number", "holder_mobile", "cell",
+  contact_number: [
+    "mobile", "mobile number", "contact", "phone", "contact number", "contact_number",
+    "mobile_number", "customer mobile", "phone number", "holder_mobile", "cell",
   ],
-  vehicle_category: [
-    "category", "vehicle category", "vehicle_category", "type", "vehicle type",
-    "2w/4w", "group", "class",
+  alternate_mobile: ["alternate mobile", "alt mobile", "alternate_mobile", "alt phone"],
+  permanent_address: ["address", "permanent address", "permanent_address", "holder address", "customer address"],
+  city: ["city", "rto", "rto location", "rto_location", "city rto"],
+  manufacturer_name: ["make", "manufacturer", "vehicle make", "manufacturer_name", "manufacturer name", "brand"],
+  model: ["model", "vehicle model", "vehicle_model"],
+  variant: ["variant", "varient", "sub model", "trim"],
+  fuel_type: ["fuel", "fuel type", "fuel_type", "vehicle_fuel_type"],
+  date_of_registration: ["registration date", "reg date", "regn date", "date_of_registration", "purchase date"],
+  yom: ["yom", "mfg year", "manufacturing year", "year of manufacture", "mfy", "make year"],
+  cubic_capacity: ["cc", "cubic capacity", "cubic_capacity", "engine cc"],
+  chassis_no: ["chassis", "chassis no", "chassis_no", "chasis no", "vin"],
+  engine_no: ["engine", "engine no", "engine_no", "motor no"],
+  insurance_company_name: [
+    "insurer", "insurance company", "insurance company name", "insurance_company_name",
+    "company", "insurance_company", "insurer name", "company name",
   ],
-  vehicle_make: [
-    "make", "manufacturer", "vehicle make", "vehicle_make", "manufacturer name", "brand",
-  ],
-  vehicle_model: [
-    "model", "vehicle model", "vehicle_model", "variant", "model & varient", "model & variant",
-  ],
-  saod_due_date: [
-    "saod due date", "saod_due_date", "saod due", "od due date", "od due",
-    "insurance due date", "saod", "od expiry",
-  ],
-  tp_due_date: [
-    "tp due date", "tp_due_date", "tp due", "third party due", "third party due date",
-    "tp", "tp expiry",
-  ],
-  due_date: [
-    "due date", "due_date", "expiry date", "expiry", "end date", "renewal date", "policy expiry",
-  ],
-  policy_number: [
-    "policy no", "policy number", "policy_no", "policy_number", "policyno", "policy",
-  ],
-  insurer_name: [
-    "insurer", "insurance company", "insurance company name", "company",
-    "insurance_company", "insurer name", "company name",
+  policy_type: ["policy type", "policy_type", "coverage"],
+  insurance_type: ["insurance type", "insurance_type", "business type"],
+  policy_number: ["policy no", "policy number", "policy_no", "policy_number", "policyno", "policy"],
+  insurance_due_date: [
+    "insurance due date", "insurance_due_date", "due date", "due_date",
+    "expiry date", "expiry", "end date", "renewal date", "policy expiry", "saod due date", "od due date",
   ],
   idv: ["idv", "insured declared value", "idv amount", "idv (rs)"],
-  holder_address: [
-    "address", "permanent address", "holder address", "customer address", "city",
-  ],
-  vehicle_fuel_type: ["fuel", "fuel type", "vehicle_fuel_type"],
-  vehicle_regn_date: [
-    "registration date", "reg date", "regn date", "vehicle_regn_date", "purchase date",
-  ],
-  vehicle_chassis_no: ["chassis", "chassis no", "chassis_no", "chasis no", "vin"],
-  vehicle_engine_no: ["engine", "engine no", "engine_no", "motor no"],
-  vehicle_cc: ["cc", "cubic capacity", "cubic_capacity", "engine cc"],
-  seating_capacity: ["seating capacity", "seating cap", "seating_capacity", "seats"],
-  vehicle_mfy: ["mfy", "mfg year", "manufacturing year", "year of manufacture", "vehicle_mfy", "make year"],
-  rto_location: ["rto", "rto location", "rto_location", "city rto"],
-  pin: ["pin", "pincode", "postal code", "zip"],
-  pin_2: ["pin 2", "pin_2", "second pin"],
+  cng_idv: ["cng idv", "cng_idv"],
+  ncb: ["ncb", "ncb %", "no claim bonus"],
+  previous_ncb: ["previous ncb", "prev ncb", "previous_ncb"],
+  previous_claim_amount: ["previous claim", "claim amount", "previous_claim_amount"],
+  previous_year_premium: ["previous year premium", "prev premium", "previous_year_premium", "last premium"],
+  discount: ["discount", "discount %", "offered discount"],
+  addon_plan: ["addon plan", "addon_plan", "plan"],
+  addon_rate: ["addon rate", "addon_rate"],
+  fix_premium: ["fix premium", "final premium", "fix_premium", "premium"],
+  allocated_to_user: ["allocated to", "allocated_to_user", "executive", "assigned to", "telecaller"],
+  renewal_status: ["status", "renewal status", "renewal_status", "lead status"],
+  remark: ["remark", "remarks", "notes", "comment"],
+  is_hot: ["is hot", "hot", "is_hot"],
 };
 
 function autoMatchHeader(header: string): string {
@@ -125,7 +118,6 @@ export function ColumnMapper({ customFields }: ColumnMapperProps) {
 
   // Configuration options
   const [updateExisting, setUpdateExisting] = useState(true);
-  const [autoLinkClients, setAutoLinkClients] = useState(true);
 
   // Upload progress state
   const [batchId, setBatchId] = useState<string | null>(null);
@@ -247,9 +239,8 @@ export function ColumnMapper({ customFields }: ColumnMapperProps) {
   const missingRequired = useMemo(() => {
     const selectedTargetKeys = new Set(Object.values(mappings));
     const missing: string[] = [];
-    // Must have vehicle_reg_no or policy_number
-    if (!selectedTargetKeys.has("vehicle_reg_no") && !selectedTargetKeys.has("policy_number")) {
-      missing.push("Either 'Vehicle Reg No.' or 'Policy Number' must be mapped.");
+    if (!selectedTargetKeys.has("registration_no")) {
+      missing.push("'Registration No.' must be mapped.");
     }
     return missing;
   }, [mappings]);
@@ -303,7 +294,6 @@ export function ColumnMapper({ customFields }: ColumnMapperProps) {
       try {
         const chunkRes = await importChunk(currentBatchId, chunkRows, {
           updateExisting,
-          autoLinkClients,
         });
 
         accumulatedInserted += chunkRes.inserted;
@@ -437,7 +427,7 @@ export function ColumnMapper({ customFields }: ColumnMapperProps) {
             <div className="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-3">
               Import Configuration
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-1">
               <label className="flex items-start gap-2.5 cursor-pointer text-xs text-ink">
                 <input
                   type="checkbox"
@@ -446,24 +436,9 @@ export function ColumnMapper({ customFields }: ColumnMapperProps) {
                   className="rounded border-divider text-ink focus:ring-0 mt-0.5 accent-[var(--text)]"
                 />
                 <div>
-                  <span className="font-semibold block">Update existing policies</span>
+                  <span className="font-semibold block">Update existing Master Data records</span>
                   <span className="text-[11px] text-ink-muted">
-                    If registration no. or policy no. already exists, update its details instead of skipping.
-                  </span>
-                </div>
-              </label>
-
-              <label className="flex items-start gap-2.5 cursor-pointer text-xs text-ink">
-                <input
-                  type="checkbox"
-                  checked={autoLinkClients}
-                  onChange={(e) => setAutoLinkClients(e.target.checked)}
-                  className="rounded border-divider text-ink focus:ring-0 mt-0.5 accent-[var(--text)]"
-                />
-                <div>
-                  <span className="font-semibold block">Auto-link Client Accounts</span>
-                  <span className="text-[11px] text-ink-muted">
-                    Automatically match or create user profile by mobile number (+91XXXXXXXXXX).
+                    If a vehicle registration number already exists in Master Data, update its fields instead of skipping.
                   </span>
                 </div>
               </label>
@@ -668,9 +643,12 @@ export function ColumnMapper({ customFields }: ColumnMapperProps) {
 
             {/* Navigation buttons */}
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
-              <Link href="/data-grid" className={buttonStyles("primary", "w-full sm:w-auto")}>
+              <Link href="/masters/data" className={buttonStyles("primary", "w-full sm:w-auto")}>
                 <TableProperties size={14} />
-                Open in Data Grid
+                Open in Master Data
+              </Link>
+              <Link href="/leads" className={buttonStyles("secondary", "w-full sm:w-auto")}>
+                Open in Leads
               </Link>
               <Button
                 variant="secondary"

@@ -9,6 +9,7 @@ import { DocumentsCard } from "@/components/modules/documents-card";
 import { DeletePolicyButton, EditPolicyButton } from "@/components/modules/policy-actions";
 import { InsurerBadge } from "@/components/ui/insurer-logo";
 import { getInsurers } from "@/lib/data/lookups";
+import { getMasterDropdownBundle } from "@/lib/data/masters";
 import type { FieldDef } from "@/lib/module-types";
 import { insurerFields, normalizeInsurerValue, vehicleFields } from "@/lib/policy-fields";
 import { getPolicyDetail } from "@/lib/data/details";
@@ -30,7 +31,11 @@ function expiryText(daysLeft: number) {
 export default async function PolicyDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const staff = await requirePermission("policies.view");
-  const [p, insurers] = await Promise.all([getPolicyDetail(id), getInsurers()]);
+  const [p, insurers, masterDropdowns] = await Promise.all([
+    getPolicyDetail(id),
+    getInsurers(),
+    getMasterDropdownBundle(),
+  ]);
 
   const editFields: FieldDef[] = [
     { name: "policyNumber", label: "Policy number", required: true },
@@ -41,7 +46,16 @@ export default async function PolicyDetailPage({ params }: { params: Promise<{ i
     { name: "endDate", label: "End date", type: "date", required: true },
     { name: "holderName", label: "Policy holder name" },
     { name: "holderAddress", label: "Holder address", full: true },
-    ...(p.isVehicle ? vehicleFields(false) : []),
+    ...(p.isVehicle
+      ? vehicleFields(false, {
+          fuelTypes: masterDropdowns.fuelTypes,
+          manufacturers: masterDropdowns.manufacturers,
+          cities: masterDropdowns.cities,
+          currentMake: p.edit.vehicleMake as string | null,
+          currentFuel: p.edit.vehicleFuel as string | null,
+          currentRto: p.edit.rtoLocation as string | null,
+        })
+      : []),
   ];
 
   const editValues = {

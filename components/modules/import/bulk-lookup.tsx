@@ -20,37 +20,46 @@ interface BulkLookupProps {
 }
 
 const BASE_EXPORT_COLUMNS = [
-  { key: "vehicle_reg_no", label: "Registration No." },
-  { key: "vehicle_category", label: "Category (2W/4W/CV)" },
+  { key: "registration_no", label: "Registration No." },
   { key: "owner_name", label: "Owner Name" },
-  { key: "holder_mobile", label: "Mobile Number" },
-  { key: "vehicle_make", label: "Make" },
-  { key: "vehicle_model", label: "Model" },
-  { key: "vehicle_fuel_type", label: "Fuel Type" },
+  { key: "contact_number", label: "Contact Number" },
+  { key: "city", label: "City / RTO" },
+  { key: "manufacturer_name", label: "Manufacturer" },
+  { key: "model", label: "Model" },
+  { key: "variant", label: "Variant" },
+  { key: "fuel_type", label: "Fuel Type" },
+  { key: "insurance_company_name", label: "Insurance Company" },
+  { key: "policy_type", label: "Policy Type" },
   { key: "policy_number", label: "Policy Number" },
-  { key: "insurer_name", label: "Insurance Company" },
+  { key: "insurance_due_date", label: "Due Date" },
   { key: "idv", label: "IDV Amount" },
-  { key: "saod_due_date", label: "SAOD Due Date" },
-  { key: "tp_due_date", label: "TP Due Date" },
-  { key: "due_date", label: "Due Date" },
-  { key: "holder_address", label: "Address" },
-  { key: "vehicle_chassis_no", label: "Chassis No." },
-  { key: "vehicle_engine_no", label: "Engine No." },
+  { key: "ncb", label: "NCB (%)" },
+  { key: "discount", label: "Discount (%)" },
+  { key: "addon_plan", label: "AddOn Plan" },
+  { key: "fix_premium", label: "Fix Premium" },
+  { key: "allocated_to_user", label: "Allocated To" },
+  { key: "renewal_status", label: "Status" },
+  { key: "permanent_address", label: "Address" },
+  { key: "chassis_no", label: "Chassis No." },
+  { key: "engine_no", label: "Engine No." },
+  { key: "cubic_capacity", label: "Cubic Capacity (CC)" },
+  { key: "yom", label: "YOM" },
+  { key: "remark", label: "Remark" },
 ];
 
 export function BulkLookup({ customFields }: BulkLookupProps) {
   const [inputText, setInputText] = useState("");
   const [selectedCols, setSelectedCols] = useState<Set<string>>(
     new Set([
-      "vehicle_reg_no",
-      "vehicle_category",
+      "registration_no",
       "owner_name",
-      "holder_mobile",
-      "vehicle_make",
-      "vehicle_model",
-      "policy_number",
-      "insurer_name",
-      "due_date",
+      "contact_number",
+      "city",
+      "manufacturer_name",
+      "model",
+      "insurance_company_name",
+      "insurance_due_date",
+      "renewal_status",
     ])
   );
   const [format, setFormat] = useState<"csv" | "excel">("csv");
