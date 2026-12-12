@@ -110,15 +110,6 @@ export const MODULES = [
     ],
   },
   {
-    key: "datagrid",
-    label: "Data Grid",
-    permissions: [
-      { key: "datagrid.view", label: "Open the data grid (power view)", adminOnly: true },
-      { key: "datagrid.edit", label: "Inline-edit cells in the grid", adminOnly: true },
-      { key: "datagrid.export", label: "Export grid data to CSV / Excel", adminOnly: true },
-    ],
-  },
-  {
     key: "import",
     label: "Data Transfer",
     permissions: [

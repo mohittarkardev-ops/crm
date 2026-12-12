@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/module-types";
-import { audit, authorize, dbMessage, fail } from "@/lib/actions/shared";
+import { audit, dbMessage, done, fail, NOT_ALLOWED, NOT_STAFF } from "@/lib/actions/shared";
+import { getStaff } from "@/lib/auth";
+import { can } from "@/lib/rbac/permissions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -54,12 +56,45 @@ export type SaveUnifiedQuotationInput = {
 export async function saveUnifiedQuotation(
   input: SaveUnifiedQuotationInput,
 ): Promise<ActionState & { quotationId?: string; quoteNumber?: string; version?: number }> {
-  const auth = await authorize("quotes.update");
-  if (!auth.staff) return auth.error;
-  const staff = auth.staff;
+  const { staff } = await getStaff();
+  if (!staff) return fail(NOT_STAFF);
+  if (!can(staff, "quotes.update") && !can(staff, "masters.manage")) {
+    return fail(NOT_ALLOWED);
+  }
 
   if (!input.company_name.trim()) {
     return fail("Please select an insurance company.");
+  }
+  const numFields = [
+    input.idv,
+    input.cng_idv,
+    input.tariff_rate,
+    input.basic_od_premium,
+    input.cng_kit_od,
+    input.discount_amount,
+    input.gross_od_premium,
+    input.ncb_amount,
+    input.final_od_premium,
+    input.addon_rate_percent,
+    input.addon_premium,
+    input.fixed_benefit,
+    input.tp_and_accessories_total,
+    input.subtotal_before_gst,
+    input.gst_amount,
+    input.final_payable_premium,
+  ];
+  if (numFields.some((n) => !Number.isFinite(Number(n)) || Number(n) < 0)) {
+    return fail("Quotation amounts cannot be negative or invalid.");
+  }
+  if (
+    input.discount_percent < 0 ||
+    input.discount_percent > 100 ||
+    input.ncb_percent < 0 ||
+    input.ncb_percent > 100 ||
+    input.gst_percent < 0 ||
+    input.gst_percent > 100
+  ) {
+    return fail("Discount, NCB, and GST percentages must be between 0 and 100.");
   }
 
   const db = await createClient();
@@ -142,22 +177,33 @@ export async function saveUnifiedQuotation(
     version = Number(upd.data.version);
     await audit(db, staff.id, "quotation.revised", "quotation", quotationId);
   } else {
-    quoteNumber = `QT-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
-    const ins = await db
-      .from("quotations")
-      .insert({
-        ...payload,
-        quote_number: quoteNumber,
-        version: 1,
-        status: "sent",
-      })
-      .select("id, quote_number, version")
-      .single();
+    const year = new Date().getFullYear();
+    let created: { id: string; quote_number: string; version: number } | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const candidateNo = `QT-${year}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+      const ins = await db
+        .from("quotations")
+        .insert({
+          ...payload,
+          quote_number: candidateNo,
+          version: 1,
+          status: "sent",
+        })
+        .select("id, quote_number, version")
+        .single();
 
-    if (ins.error) return fail(dbMessage(ins.error));
-    quotationId = ins.data.id as string;
-    quoteNumber = ins.data.quote_number as string;
-    version = Number(ins.data.version);
+      if (!ins.error && ins.data) {
+        created = ins.data as { id: string; quote_number: string; version: number };
+        break;
+      }
+      if (ins.error?.code !== "23505" || attempt === 2) {
+        return fail(ins.error ? dbMessage(ins.error) : "Could not create quotation.");
+      }
+    }
+    if (!created) return fail("Could not generate a unique quote number.");
+    quotationId = created.id;
+    quoteNumber = created.quote_number;
+    version = Number(created.version);
     await audit(db, staff.id, "quotation.created", "quotation", quotationId);
   }
 
@@ -194,6 +240,9 @@ export async function saveUnifiedQuotation(
     revalidatePath("/leads");
   }
 
+  revalidatePath("/quotes");
+  revalidatePath("/quotes/generator");
+
   return {
     ok: true,
     quotationId,
@@ -204,4 +253,21 @@ export async function saveUnifiedQuotation(
         ? `Quotation ${quoteNumber} (v${version}) updated and synced live.`
         : `Quotation ${quoteNumber} saved and synced live.`,
   };
+}
+
+export async function deleteQuotation(id: string): Promise<ActionState> {
+  const { staff } = await getStaff();
+  if (!staff) return fail(NOT_STAFF);
+  if (!can(staff, "quotes.update") && !can(staff, "masters.manage")) {
+    return fail(NOT_ALLOWED);
+  }
+  if (!UUID.test(id)) return fail("Invalid quotation ID.");
+
+  const db = await createClient();
+  const res = await db.from("quotations").delete().eq("id", id);
+  if (res.error) return fail(dbMessage(res.error));
+
+  await audit(db, staff.id, "quotation.deleted", "quotation", id);
+  revalidatePath("/quotes");
+  return done("Quotation deleted.");
 }

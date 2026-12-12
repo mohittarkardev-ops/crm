@@ -36,6 +36,7 @@ export type DiscountRule = {
 export type QuoteInput = {
   idv: number;
   cngIdv?: number;
+  fuelType?: string | null;
   tariffRate: number;
   discountPercent: number;
   ncbPercent: number;
@@ -68,6 +69,13 @@ export type QuoteBreakdown = {
   addonRatePercent: number;
   addonPremium: number;
   fixedBenefit: number;
+  electricalAcc: number;
+  nonElectricalAcc: number;
+  thirdPartyPremium: number;
+  cngKitTp: number;
+  paToDriver: number;
+  paToUnnamedPassenger: number;
+  paToOwner: number;
   tpAndAccessoriesTotal: number;
   subtotalBeforeGst: number;
   gstPercent: number;
@@ -87,34 +95,45 @@ export function calculateMotorQuote(input: QuoteInput): QuoteBreakdown {
 
   const isTpOnly = input.policyType.toUpperCase().includes("TP") || input.policyType.toUpperCase().includes("THIRD");
   const isSaod = input.policyType.toUpperCase() === "SAOD";
+  const hasCngFuel = (input.fuelType ?? "").toUpperCase().includes("CNG");
 
-  const basicOdPremium = isTpOnly ? 0 : Math.round(idv * (tariffRate / 100));
-  const cngKitOd = isTpOnly || cngIdv <= 0 ? 0 : Math.round(cngIdv * 0.04);
-  const odBase = basicOdPremium + cngKitOd;
+  // 1. Basic OD & Offered Discount (discount applies to Basic OD only)
+  const basicOdPremium = isTpOnly ? 0 : Math.ceil(idv * (tariffRate / 100));
+  const discountAmount = Math.ceil(basicOdPremium * (discountPercent / 100));
+  const grossOdPremium = Math.max(0, basicOdPremium - discountAmount);
 
-  const discountAmount = Math.round(odBase * (discountPercent / 100));
-  const grossOdPremium = Math.max(0, odBase - discountAmount);
+  // 2. CNG Kit OD: 4% of CNG IDV if specified, or 5% of Gross OD for CNG/Bi-Fuel vehicles
+  const cngKitOd = isTpOnly
+    ? 0
+    : cngIdv > 0
+      ? Math.ceil(cngIdv * 0.04)
+      : hasCngFuel
+        ? Math.ceil(grossOdPremium * 0.05)
+        : 0;
 
-  const ncbAmount = Math.round(grossOdPremium * (ncbPercent / 100));
-  const finalOdPremium = Math.max(0, grossOdPremium - ncbAmount);
+  // 3. NCB applies to (Gross OD + CNG Kit OD)
+  const ncbAmount = Math.ceil((grossOdPremium + cngKitOd) * (ncbPercent / 100));
+  const finalOdPremium = Math.max(0, grossOdPremium + cngKitOd - ncbAmount);
 
-  const addonPremium = isTpOnly ? 0 : Math.round(idv * (addonRatePercent / 100));
+  // 4. AddOn Rate applies to IDV
+  const addonPremium = isTpOnly ? 0 : Math.ceil(idv * (addonRatePercent / 100));
 
-  const electricalAcc = Math.max(0, Number(input.electricalAcc) || 0);
-  const nonElectricalAcc = Math.max(0, Number(input.nonElectricalAcc) || 0);
+  // 5. Accessories, TP & PA
+  const electricalAcc = isTpOnly ? 0 : Math.max(0, Number(input.electricalAcc) || 0);
+  const nonElectricalAcc = isTpOnly ? 0 : Math.max(0, Number(input.nonElectricalAcc) || 0);
   const thirdPartyPremium = isSaod ? 0 : Math.max(0, Number(input.thirdPartyPremium) || 0);
   const cngKitTp = isSaod ? 0 : Math.max(0, Number(input.cngKitTp) || 0);
   const paToDriver = isSaod ? 0 : Math.max(0, Number(input.paToDriver) || 0);
   const paToUnnamedPassenger = isSaod ? 0 : Math.max(0, Number(input.paToUnnamedPassenger) || 0);
   const paToOwner = isSaod ? 0 : input.addPaToOwner ? Math.max(0, Number(input.paToOwner) || 0) : 0;
 
-  const tpAndAccessoriesTotal = Math.round(
+  const tpAndAccessoriesTotal = Math.ceil(
     electricalAcc + nonElectricalAcc + thirdPartyPremium + cngKitTp + paToDriver + paToUnnamedPassenger + paToOwner,
   );
 
   const subtotalBeforeGst = finalOdPremium + addonPremium + fixedBenefit + tpAndAccessoriesTotal;
-  const gstAmount = Math.round(subtotalBeforeGst * (gstPercent / 100));
-  const finalPayablePremium = Math.round(subtotalBeforeGst + gstAmount);
+  const gstAmount = Math.ceil(subtotalBeforeGst * (gstPercent / 100));
+  const finalPayablePremium = Math.ceil(subtotalBeforeGst + gstAmount);
 
   return {
     idv,
@@ -131,6 +150,13 @@ export function calculateMotorQuote(input: QuoteInput): QuoteBreakdown {
     addonRatePercent,
     addonPremium,
     fixedBenefit,
+    electricalAcc,
+    nonElectricalAcc,
+    thirdPartyPremium,
+    cngKitTp,
+    paToDriver,
+    paToUnnamedPassenger,
+    paToOwner,
     tpAndAccessoriesTotal,
     subtotalBeforeGst,
     gstPercent,

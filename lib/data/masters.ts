@@ -361,28 +361,29 @@ export async function getMasterManufacturers(): Promise<{ rows: MasterManufactur
 
 export async function getMasterModelsVariants(): Promise<{ rows: MasterModelVariantRow[]; missingColumns: boolean }> {
   const db = await createClient();
-  const extended = await db
+  const probe = await db
     .from("vehicle_catalog")
     .select("id, category, make, model, variant, cubic_capacity, fuel_type, seating_capacity, body_type, is_popular, is_active")
-    .order("category", { ascending: true })
-    .order("make", { ascending: true })
-    .order("model", { ascending: true });
+    .limit(1);
 
-  if (isMissingTable(extended.error)) {
+  if (isMissingTable(probe.error)) {
     return { rows: [], missingColumns: true };
   }
 
-  if (extended.error && (extended.error.code === "42703" || extended.error.message?.includes("column"))) {
-    const basic = await db
-      .from("vehicle_catalog")
-      .select("id, category, make, model, body_type, is_popular, is_active")
-      .order("category", { ascending: true })
-      .order("make", { ascending: true })
-      .order("model", { ascending: true });
-    if (isMissingTable(basic.error)) return { rows: [], missingColumns: true };
-    if (basic.error) throw new Error(`Model/Variant: ${basic.error.message}`);
+  if (probe.error && (probe.error.code === "42703" || probe.error.message?.includes("column"))) {
+    const basicRows = await pagedRows<Record<string, unknown>>(
+      (from, to) =>
+        db
+          .from("vehicle_catalog")
+          .select("id, category, make, model, body_type, is_popular, is_active")
+          .order("category", { ascending: true })
+          .order("make", { ascending: true })
+          .order("model", { ascending: true })
+          .range(from, to),
+      "Model/Variant",
+    );
     return {
-      rows: (basic.data ?? []).map((r) => ({
+      rows: basicRows.map((r) => ({
         id: r.id as string,
         category: r.category as "2W" | "4W" | "CW",
         make: r.make as string,
@@ -399,9 +400,20 @@ export async function getMasterModelsVariants(): Promise<{ rows: MasterModelVari
     };
   }
 
-  if (extended.error) throw new Error(`Model/Variant: ${extended.error.message}`);
+  if (probe.error) throw new Error(`Model/Variant: ${probe.error.message}`);
+  const rows = await pagedRows<Record<string, unknown>>(
+    (from, to) =>
+      db
+        .from("vehicle_catalog")
+        .select("id, category, make, model, variant, cubic_capacity, fuel_type, seating_capacity, body_type, is_popular, is_active")
+        .order("category", { ascending: true })
+        .order("make", { ascending: true })
+        .order("model", { ascending: true })
+        .range(from, to),
+    "Model/Variant",
+  );
   return {
-    rows: (extended.data ?? []).map((r) => ({
+    rows: rows.map((r) => ({
       id: r.id as string,
       category: r.category as "2W" | "4W" | "CW",
       make: r.make as string,
@@ -470,6 +482,7 @@ export type MasterDropdownBundle = {
   companies: string[];
   manufacturers: string[];
   ncbs: string[];
+  gsts: string[];
   policyTypes: string[];
   insuranceTypes: string[];
   addonPlans: string[];
@@ -512,6 +525,7 @@ export async function getMasterDropdownBundle(): Promise<MasterDropdownBundle> {
     companies: companiesRes.rows.filter((c) => c.is_active).map((c) => c.name),
     manufacturers: dbMfgs.length > 0 ? dbMfgs : fallbackMfgs,
     ncbs: byType("ncb").length > 0 ? byType("ncb") : ["0%", "20%", "25%", "35%", "45%", "50%"],
+    gsts: byType("gst").length > 0 ? byType("gst") : ["0%", "5%", "12%", "18%", "28%"],
     policyTypes: byType("motor_policy_type").length > 0 ? byType("motor_policy_type") : ["SAOD", "Package", "Third Party (TP)"],
     insuranceTypes: byType("insurance_type").length > 0 ? byType("insurance_type") : ["New", "Renewal", "Rollover", "Used"],
     addonPlans: plansRes.rows.filter((p) => p.is_active).map((p) => p.name),

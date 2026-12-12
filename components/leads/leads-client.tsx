@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Calculator, Flame, MessageSquareText, Scale, Search, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonStyles } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { CustomSelect } from "@/components/ui/custom-select";
+import { DatePicker } from "@/components/ui/date-picker";
 import { CONTROL } from "@/components/ui/field";
 import { InsurerLogo } from "@/components/ui/insurer-logo";
 import { TablePagination } from "@/components/ui/table-pagination";
@@ -50,6 +51,9 @@ export function LeadsClient({
   discountRules: DiscountRule[];
 }) {
   const [rows, setRows] = useState<ExtendedMasterDataRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [tab, setTab] = useState("all");
   const [query, setQuery] = useState("");
   const [dueFrom, setDueFrom] = useState("");
@@ -57,6 +61,9 @@ export function LeadsClient({
   const [cityFilter, setCityFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  useEffect(() => {
+    setPage(1);
+  }, [tab, query, dueFrom, dueTo, cityFilter]);
 
   // Remark modal state
   const [remarkRow, setRemarkRow] = useState<ExtendedMasterDataRow | null>(null);
@@ -108,7 +115,13 @@ export function LeadsClient({
 
   const comparisons = useMemo(() => {
     if (!compareRow) return [];
-    const activeCompanies = companies.filter((c) => c.is_active);
+    const NON_MOTOR_RE =
+      /\b(life|health|mediclaim|lic of india|manipalcigna|niva bupa|star health|agriculture|ecgc|reinsurance|gic re)\b/i;
+    const activeCompanies = companies.filter(
+      (c) =>
+        c.is_active &&
+        (!NON_MOTOR_RE.test(c.name) || Number(c.saod_benefits ?? 0) > 0 || Number(c.package_benefits ?? 0) > 0),
+    );
     const idv = Number(compareRow.idv ?? 0);
     const tariff = Number(compareRow.tariff_rate ?? 3.191);
     const ncbNum = Number(cmpNcb) || 0;
@@ -141,6 +154,7 @@ export function LeadsClient({
         const calc = calculateMotorQuote({
           idv,
           cngIdv: Number(compareRow.cng_idv ?? 0),
+          fuelType: compareRow.fuel_type,
           tariffRate: tariff,
           discountPercent: range.maxDiscount || 75,
           ncbPercent: ncbNum,
@@ -224,9 +238,15 @@ export function LeadsClient({
             </div>
           }
           action={
-            <Link href="/masters/data" className="text-xs font-semibold text-ink hover:text-accent-strong">
-              Manage / Import in Master Data →
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/masters/data" className={buttonStyles("secondary", "h-9 px-3 text-xs whitespace-nowrap")}>
+                Manage in Master Data
+              </Link>
+              <Link href="/quotes/generator" className={buttonStyles("primary", "h-9 px-3.5 text-xs whitespace-nowrap")}>
+                <Calculator size={14} />
+                New Live Quote
+              </Link>
+            </div>
           }
         />
 
@@ -261,20 +281,22 @@ export function LeadsClient({
               />
             </div>
 
-            <input
-              type="date"
-              value={dueFrom}
-              onChange={(e) => setDueFrom(e.target.value)}
-              title="Due date from"
-              className={cn(CONTROL, "h-9 w-36 text-xs")}
-            />
-            <input
-              type="date"
-              value={dueTo}
-              onChange={(e) => setDueTo(e.target.value)}
-              title="Due date to"
-              className={cn(CONTROL, "h-9 w-36 text-xs")}
-            />
+            <div className="w-36">
+              <DatePicker
+                value={dueFrom}
+                onChange={setDueFrom}
+                placeholder="Due from"
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="w-36">
+              <DatePicker
+                value={dueTo}
+                onChange={setDueTo}
+                placeholder="Due to"
+                className="h-9 text-xs"
+              />
+            </div>
 
             <div className="w-40">
               <CustomSelect
@@ -392,7 +414,7 @@ export function LeadsClient({
       {/* Multi-Insurer Comparison Modal */}
       {compareRow && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-card border border-divider bg-surface-strong p-5 shadow-card-hover">
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-card border border-divider bg-surface-strong p-5 shadow-card-hover">
             <div className="mb-4 flex items-center justify-between border-b border-divider pb-3">
               <div>
                 <h3 className="text-sm font-semibold text-ink">
@@ -415,30 +437,35 @@ export function LeadsClient({
             </div>
 
             <div className="mb-4 grid grid-cols-2 gap-3 text-xs sm:w-96">
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">AddOn Plan</span>
-                <input
-                  type="text"
+                <CustomSelect
                   value={cmpPlan}
-                  onChange={(e) => setCmpPlan(e.target.value)}
-                  className={cn(CONTROL, "h-9")}
+                  onChange={setCmpPlan}
+                  searchable
+                  options={(dropdowns.addonPlans.length > 0 ? dropdowns.addonPlans : ["ZCE"]).map((p) => ({
+                    value: p,
+                    label: p,
+                  }))}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </div>
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">NCB (%)</span>
-                <input
-                  type="number"
+                <CustomSelect
                   value={cmpNcb}
-                  onChange={(e) => setCmpNcb(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
+                  onChange={setCmpNcb}
+                  options={dropdowns.ncbs.map((n) => {
+                    const clean = n.replace(/%/g, "").trim();
+                    return { value: clean, label: n.includes("%") ? n : `${clean}%` };
+                  })}
                 />
-              </label>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-divider text-ink-muted">
+                  <tr className="border-b border-divider text-ink-muted whitespace-nowrap">
                     <th className="py-2 pr-4 font-medium">Company</th>
                     <th className="py-2 pr-4 font-medium text-right">Discount Range</th>
                     <th className="py-2 pr-4 font-medium text-right">AddOn Rate</th>
@@ -448,7 +475,7 @@ export function LeadsClient({
                 </thead>
                 <tbody className="divide-y divide-divider/60">
                   {comparisons.map((item) => (
-                    <tr key={item.company.id} className="hover:bg-surface-muted/40">
+                    <tr key={item.company.id} className="hover:bg-surface-muted/40 whitespace-nowrap">
                       <td className="py-2.5 pr-4">
                         <div className="flex items-center gap-2">
                           <InsurerLogo name={item.company.name} logoUrl={item.company.logo_url} size="sm" />
@@ -465,7 +492,7 @@ export function LeadsClient({
                       <td className="py-2.5 text-right">
                         <Link
                           href={`/leads/${compareRow.id}/quote?company=${encodeURIComponent(item.company.name)}`}
-                          className="inline-flex h-8 items-center rounded-control bg-accent px-3 text-xs font-semibold text-ink hover:bg-accent-strong"
+                          className="inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-control bg-accent px-3 text-xs font-semibold text-ink transition-colors hover:bg-accent-strong"
                         >
                           Open quote
                         </Link>
@@ -529,15 +556,17 @@ export function LeadsClient({
                     className={cn(CONTROL, "h-9 tabular-nums")}
                   />
                 </label>
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">Previous NCB (%)</span>
-                  <input
-                    type="number"
+                  <CustomSelect
                     value={prevNcb}
-                    onChange={(e) => setPrevNcb(e.target.value)}
-                    className={cn(CONTROL, "h-9 tabular-nums")}
+                    onChange={setPrevNcb}
+                    options={dropdowns.ncbs.map((n) => {
+                      const clean = n.replace(/%/g, "").trim();
+                      return { value: clean, label: n.includes("%") ? n : `${clean}%` };
+                    })}
                   />
-                </label>
+                </div>
                 <label className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">Previous Claim Amount (₹)</span>
                   <input

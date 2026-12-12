@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CustomSelect } from "@/components/ui/custom-select";
 
 export function TablePagination({
   total,
@@ -24,20 +25,17 @@ export function TablePagination({
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-3 text-xs text-ink-muted">
       <div className="flex items-center gap-2">
         <span>Rows per page</span>
-        <select
-          value={pageSize}
-          onChange={(e) => {
-            onPageSizeChange(Number(e.target.value));
-            onPageChange(1);
-          }}
-          className="h-8 rounded-control border border-divider bg-surface-strong px-2 text-xs text-ink outline-none"
-        >
-          {[25, 50, 100, 250].map((sz) => (
-            <option key={sz} value={sz}>
-              {sz}
-            </option>
-          ))}
-        </select>
+        <div className="w-20">
+          <CustomSelect
+            value={String(pageSize)}
+            onChange={(val) => {
+              onPageSizeChange(Number(val));
+              onPageChange(1);
+            }}
+            options={[25, 50, 100, 250].map((sz) => ({ value: String(sz), label: String(sz) }))}
+            className="h-8 text-xs"
+          />
+        </div>
         <span className="tabular-nums">
           {start}–{end} of {total}
         </span>

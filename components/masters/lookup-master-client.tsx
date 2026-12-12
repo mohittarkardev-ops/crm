@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -33,7 +34,11 @@ export function LookupMasterClient({
   initialRows: MasterLookupRow[];
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<MasterLookupRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MasterLookupRow | null>(null);
@@ -104,7 +109,7 @@ export function LookupMasterClient({
     }
     toast(res.message ?? "Saved.");
     setModalOpen(false);
-    window.location.reload();
+    router.refresh();
   }
 
   async function handleDelete(id: string) {

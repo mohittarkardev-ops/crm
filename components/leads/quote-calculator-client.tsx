@@ -2,13 +2,14 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, FileDown, MessageCircle, Save } from "lucide-react";
+import { ArrowLeft, FileDown, MessageCircle, Save } from "lucide-react";
+import { QuotationSheet } from "@/components/quotes/quotation-sheet";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { CustomSelect } from "@/components/ui/custom-select";
+import { DatePicker } from "@/components/ui/date-picker";
 import { CONTROL } from "@/components/ui/field";
-import { InsurerLogo } from "@/components/ui/insurer-logo";
 import { toast } from "@/components/ui/toaster";
 import { saveUnifiedQuotation } from "@/lib/actions/quotations";
 import { cn } from "@/lib/cn";
@@ -241,6 +242,7 @@ export function QuoteCalculatorClient({
       calculateMotorQuote({
         idv: Number(idv) || 0,
         cngIdv: Number(cngIdv) || 0,
+        fuelType,
         tariffRate: Number(tariffRate) || 0,
         discountPercent: Number(discount) || 0,
         ncbPercent: Number(ncb) || 0,
@@ -260,6 +262,7 @@ export function QuoteCalculatorClient({
     [
       idv,
       cngIdv,
+      fuelType,
       tariffRate,
       discount,
       ncb,
@@ -281,6 +284,15 @@ export function QuoteCalculatorClient({
   const [saving, setSaving] = useState(false);
 
   async function handleSaveQuote() {
+    const rawDisc = Number(discount);
+    if (!Number.isFinite(rawDisc) || rawDisc < 0 || rawDisc > 100) {
+      toast("Discount % must be between 0 and 100.", "error");
+      return;
+    }
+    if ((Number(idv) || 0) < 0 || (Number(cngIdv) || 0) < 0) {
+      toast("IDV and CNG IDV cannot be negative.", "error");
+      return;
+    }
     setSaving(true);
     const res = await saveUnifiedQuotation({
       id: quotationId,
@@ -332,7 +344,12 @@ export function QuoteCalculatorClient({
       return;
     }
 
-    if (res.quotationId) setQuotationId(res.quotationId);
+    if (res.quotationId) {
+      setQuotationId(res.quotationId);
+      if (typeof window !== "undefined" && window.location.pathname === "/quotes/generator") {
+        window.history.replaceState(null, "", `/quotes/generator?quotationId=${res.quotationId}`);
+      }
+    }
     if (res.quoteNumber) setQuoteNumber(res.quoteNumber);
     if (res.version) setVersion(res.version);
     toast(res.message ?? "Quotation saved and synced live.");
@@ -456,18 +473,21 @@ export function QuoteCalculatorClient({
                 />
               </div>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">AddOn Plan</span>
-                <input
-                  type="text"
+                <CustomSelect
                   value={addonPlan}
-                  onChange={(e) => {
-                    setAddonPlan(e.target.value);
+                  onChange={(v) => {
+                    setAddonPlan(v);
                     setAddonRateOverride(null);
                   }}
-                  className={cn(CONTROL, "h-9")}
+                  searchable
+                  options={(dropdowns.addonPlans.length > 0 ? dropdowns.addonPlans : ["ZCE"]).map((p) => ({
+                    value: p,
+                    label: p,
+                  }))}
                 />
-              </label>
+              </div>
 
               <label className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">IDV (₹)</span>
@@ -488,6 +508,8 @@ export function QuoteCalculatorClient({
                 </span>
                 <input
                   type="number"
+                  min={0}
+                  max={100}
                   step="0.5"
                   value={discount}
                   onChange={(e) => setDiscount(e.target.value)}
@@ -506,15 +528,17 @@ export function QuoteCalculatorClient({
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">NCB (%)</span>
-                <input
-                  type="number"
+                <CustomSelect
                   value={ncb}
-                  onChange={(e) => setNcb(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
+                  onChange={setNcb}
+                  options={dropdowns.ncbs.map((n) => {
+                    const clean = n.replace(/%/g, "").trim();
+                    return { value: clean, label: n.includes("%") ? n : `${clean}%` };
+                  })}
                 />
-              </label>
+              </div>
 
               <label className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">AddOn Rate (%)</span>
@@ -527,15 +551,17 @@ export function QuoteCalculatorClient({
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">GST (%)</span>
-                <input
-                  type="number"
+                <CustomSelect
                   value={gstPercent}
-                  onChange={(e) => setGstPercent(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
+                  onChange={setGstPercent}
+                  options={dropdowns.gsts.map((g) => {
+                    const clean = g.replace(/%/g, "").trim();
+                    return { value: clean, label: g.includes("%") ? g : `${clean}%` };
+                  })}
                 />
-              </label>
+              </div>
 
               <label className="flex flex-col gap-1 col-span-2">
                 <span className="font-medium text-ink-muted">CNG IDV (₹)</span>
@@ -622,15 +648,15 @@ export function QuoteCalculatorClient({
                   options={variantOptions}
                 />
               </div>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">Due Date</span>
-                <input
-                  type="date"
+                <DatePicker
                   value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className={cn(CONTROL, "h-9")}
+                  onChange={setDueDate}
+                  placeholder="Select due date"
+                  className="h-9 text-xs"
                 />
-              </label>
+              </div>
             </div>
           </div>
 
@@ -718,208 +744,27 @@ export function QuoteCalculatorClient({
         </Card>
 
         {/* Right Executive Quotation Template Preview */}
-        <div className="overflow-hidden rounded-card border border-divider bg-white shadow-card text-xs text-ink">
-          {/* Branded Top Banner */}
-          <div
-            className="flex flex-wrap items-center justify-between gap-4 px-6 py-5"
-            style={{ backgroundColor: headerBg, color: headerFg }}
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="rounded-tile bg-white p-1.5 shadow-xs">
-                <InsurerLogo name={companyName} logoUrl={selectedCompany?.logo_url} size="md" />
-              </div>
-              <div>
-                <p className="text-base font-bold">{companyName}</p>
-                <p className="text-[11px] opacity-85">
-                  SecureDrive Insurance Advisory · Preferred Channel Partner
-                </p>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-xs font-bold">
-                {quoteNumber} · v{version}
-              </p>
-              <p className="text-[11px] opacity-85 tabular-nums">
-                {formatDate(new Date().toISOString().slice(0, 10))}
-              </p>
-            </div>
-          </div>
-
-          <div className="p-6 space-y-5">
-            {/* Title Strip */}
-            <div className="rounded-tile border border-divider bg-surface-muted/40 px-4 py-2.5 text-center font-bold tracking-wide text-ink">
-              {policyType.toUpperCase()} MOTOR INSURANCE RENEWAL QUOTATION
-            </div>
-
-            {/* 4-Card Executive KPI Summary Strip */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-tile border border-divider bg-surface p-3">
-                <span className="block text-[11px] text-ink-muted">Insured Declared Value</span>
-                <span className="mt-1 block text-base font-bold tabular-nums text-ink">
-                  {formatINR(breakdown.idv)}
-                </span>
-              </div>
-              <div className="rounded-tile border border-divider bg-surface p-3">
-                <span className="block text-[11px] text-ink-muted">Offered Discount</span>
-                <span className="mt-1 block text-base font-bold tabular-nums text-positive">
-                  {breakdown.discountPercent}%
-                </span>
-              </div>
-              <div className="rounded-tile border border-divider bg-surface p-3">
-                <span className="block text-[11px] text-ink-muted">No Claim Bonus</span>
-                <span className="mt-1 block text-base font-bold tabular-nums text-ink">
-                  {breakdown.ncbPercent}%
-                </span>
-              </div>
-              <div className="rounded-tile border border-accent-strong bg-accent-soft/70 p-3">
-                <span className="block text-[11px] font-medium text-ink">Final Payable</span>
-                <span className="mt-1 block text-base font-bold tabular-nums text-ink">
-                  {formatINR(breakdown.finalPayablePremium)}
-                </span>
-              </div>
-            </div>
-
-            {/* Insured & Vehicle Details */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="rounded-tile border border-divider p-4 space-y-1.5">
-                <p className="font-semibold text-ink-muted">Insured Details</p>
-                <p className="text-sm font-bold text-ink">{customerName || "Valued Customer"}</p>
-                <p className="text-ink-muted leading-relaxed">{customerAddress || "Address on file"}</p>
-                <p className="tabular-nums font-medium text-ink">Contact: {customerMobile || "—"}</p>
-              </div>
-              <div className="rounded-tile border border-divider p-4 space-y-1.5">
-                <p className="font-semibold text-ink-muted">Vehicle Details</p>
-                <p className="font-mono text-sm font-bold text-ink">{registrationNo || "—"}</p>
-                <p className="font-medium text-ink">
-                  {[manufacturerName, modelName, variantName].filter(Boolean).join(" · ") || "—"}
-                </p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-ink-muted">
-                  <span>
-                    Fuel: <strong className="text-ink">{fuelType || "—"}</strong>
-                  </span>
-                  <span>
-                    Due:{" "}
-                    <strong className="text-ink tabular-nums">
-                      {dueDate ? formatDate(dueDate) : "—"}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Schedule of Premium */}
-            <div className="overflow-hidden rounded-tile border border-divider">
-              <div
-                className="px-4 py-2 text-xs font-bold"
-                style={{ backgroundColor: headerBg, color: headerFg }}
-              >
-                Schedule of Premium
-              </div>
-              <table className="w-full border-collapse text-xs">
-                <tbody className="divide-y divide-divider">
-                  <tr>
-                    <td className="px-4 py-2 font-medium text-ink-muted">Insured Declared Value (IDV)</td>
-                    <td className="px-4 py-2 text-right font-bold tabular-nums">{formatINR(breakdown.idv)}</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2 text-ink-muted">Basic OD Premium ({breakdown.tariffRate}%)</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatINR(breakdown.basicOdPremium)}</td>
-                  </tr>
-                  {breakdown.cngKitOd > 0 && (
-                    <tr>
-                      <td className="px-4 py-2 text-ink-muted">
-                        CNG Kit OD (IDV {formatINR(breakdown.cngIdv)})
-                      </td>
-                      <td className="px-4 py-2 text-right tabular-nums">{formatINR(breakdown.cngKitOd)}</td>
-                    </tr>
-                  )}
-                  <tr>
-                    <td className="px-4 py-2 text-ink-muted">
-                      Less: Offered Discount ({breakdown.discountPercent}%)
-                    </td>
-                    <td className="px-4 py-2 text-right tabular-nums text-positive">
-                      -{formatINR(breakdown.discountAmount)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2 text-ink-muted">
-                      Less: No Claim Bonus ({breakdown.ncbPercent}%)
-                    </td>
-                    <td className="px-4 py-2 text-right tabular-nums text-positive">
-                      -{formatINR(breakdown.ncbAmount)}
-                    </td>
-                  </tr>
-                  <tr className="bg-surface-muted/40">
-                    <td className="px-4 py-2 font-semibold text-ink">Net Own Damage (OD) Premium</td>
-                    <td className="px-4 py-2 text-right font-semibold tabular-nums">
-                      {formatINR(breakdown.finalOdPremium)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2 text-ink-muted">
-                      AddOn Cover ({addonPlan || "Standard"} @ {breakdown.addonRatePercent}%)
-                    </td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatINR(breakdown.addonPremium)}</td>
-                  </tr>
-                  {breakdown.fixedBenefit > 0 && (
-                    <tr>
-                      <td className="px-4 py-2 text-ink-muted">Plan Fixed Benefits ({policyType})</td>
-                      <td className="px-4 py-2 text-right tabular-nums">{formatINR(breakdown.fixedBenefit)}</td>
-                    </tr>
-                  )}
-                  {breakdown.tpAndAccessoriesTotal > 0 && (
-                    <tr>
-                      <td className="px-4 py-2 text-ink-muted">Third Party, PA &amp; Accessories</td>
-                      <td className="px-4 py-2 text-right tabular-nums">
-                        {formatINR(breakdown.tpAndAccessoriesTotal)}
-                      </td>
-                    </tr>
-                  )}
-                  <tr>
-                    <td className="px-4 py-2 text-ink-muted">Taxable Subtotal</td>
-                    <td className="px-4 py-2 text-right tabular-nums">
-                      {formatINR(breakdown.subtotalBeforeGst)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2 text-ink-muted">GST ({breakdown.gstPercent}%)</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatINR(breakdown.gstAmount)}</td>
-                  </tr>
-                  <tr className="bg-accent-soft/70">
-                    <td className="px-4 py-3 text-sm font-bold text-ink">Final Payable Premium</td>
-                    <td className="px-4 py-3 text-right text-base font-bold tabular-nums text-ink">
-                      {formatINR(breakdown.finalPayablePremium)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {/* Cheque / Payment Box */}
-            <div className="rounded-tile border border-divider bg-surface-muted/40 px-4 py-2.5 text-center font-semibold text-ink">
-              Kindly draw the cheque / payment in favour of{" "}
-              <span className="underline">{companyName}</span> for{" "}
-              <span className="tabular-nums font-bold">{formatINR(breakdown.finalPayablePremium)}</span>
-            </div>
-
-            {/* Policy Coverages */}
-            {coverages.length > 0 && (
-              <div className="space-y-2">
-                <p className="font-semibold text-ink border-b border-divider pb-1">
-                  Included Policy Coverages
-                </p>
-                <ul className="grid gap-1.5 sm:grid-cols-2 text-[11px] text-ink-muted">
-                  {coverages.map((cov) => (
-                    <li key={cov} className="flex items-start gap-1.5">
-                      <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-positive" />
-                      <span>{cov}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        </div>
+        <QuotationSheet
+          quoteNumber={quoteNumber}
+          version={version}
+          dateLabel={formatDate(new Date().toISOString().slice(0, 10))}
+          companyName={companyName}
+          logoUrl={selectedCompany?.logo_url}
+          bgColor={selectedCompany?.bg_color}
+          textColor={selectedCompany?.text_color}
+          policyType={policyType}
+          insuranceType="Renewal"
+          addonPlan={addonPlan}
+          customerName={customerName}
+          customerMobile={customerMobile}
+          customerAddress={customerAddress}
+          registrationNo={registrationNo}
+          vehicleLabel={[manufacturerName, modelName, variantName].filter(Boolean).join(" ")}
+          fuelType={fuelType}
+          dueDateLabel={dueDate ? formatDate(dueDate) : "—"}
+          breakdown={breakdown}
+          coverages={coverages}
+        />
       </div>
     </div>
   );

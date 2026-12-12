@@ -1,13 +1,17 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Calculator, ExternalLink, Search } from "lucide-react";
+import { Calculator, ExternalLink, Search, Trash2 } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { CONTROL } from "@/components/ui/field";
 import { InsurerLogo } from "@/components/ui/insurer-logo";
 import { Segmented } from "@/components/ui/segmented";
+import { TablePagination } from "@/components/ui/table-pagination";
+import { toast } from "@/components/ui/toaster";
+import { deleteQuotation } from "@/lib/actions/quotations";
 import { cn } from "@/lib/cn";
 import type { QuotationRow } from "@/lib/data/quotations";
 import { formatDate, formatINR } from "@/lib/format";
@@ -22,12 +26,21 @@ export function QuotesHubClient({
   requestsView: ReactNode;
 }) {
   const [tab, setTab] = useState<"requests" | "quotations">("requests");
+  const [rows, setRows] = useState<QuotationRow[]>(quotations);
+  useEffect(() => {
+    setRows(quotations);
+  }, [quotations]);
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  useEffect(() => {
+    setPage(1);
+  }, [query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return quotations;
-    return quotations.filter(
+    if (!q) return rows;
+    return rows.filter(
       (item) =>
         item.quote_number.toLowerCase().includes(q) ||
         (item.customer_name ?? "").toLowerCase().includes(q) ||
@@ -35,7 +48,24 @@ export function QuotesHubClient({
         (item.registration_no ?? "").toLowerCase().includes(q) ||
         item.company_name.toLowerCase().includes(q),
     );
-  }, [quotations, query]);
+  }, [rows, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const paged = useMemo(
+    () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filtered, safePage, pageSize],
+  );
+
+  async function handleDelete(id: string) {
+    const res = await deleteQuotation(id);
+    if (!res.ok) {
+      toast(res.error ?? "Failed to delete quotation.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => r.id !== id));
+    toast(res.message ?? "Quotation deleted.");
+  }
 
   return (
     <div className="space-y-4">
@@ -44,7 +74,7 @@ export function QuotesHubClient({
           label="Quotes section"
           options={[
             { value: "requests", label: `App Requests (${requestsCount})` },
-            { value: "quotations", label: `Saved Quotations (${quotations.length})` },
+            { value: "quotations", label: `Saved Quotations (${rows.length})` },
           ]}
           value={tab}
           onChange={setTab}
@@ -97,14 +127,14 @@ export function QuotesHubClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
-                {filtered.length === 0 ? (
+                {paged.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-10 text-center text-ink-muted">
                       No saved quotations yet. Click &ldquo;New Live Quote&rdquo; above to create one.
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((q) => (
+                  paged.map((q) => (
                     <tr key={q.id} className="hover:bg-surface-muted/40 transition-colors whitespace-nowrap">
                       <td className="py-2.5 pr-4 font-mono font-bold text-ink">
                         {q.quote_number}{" "}
@@ -154,6 +184,14 @@ export function QuotesHubClient({
                               <ExternalLink size={13} />
                             </Link>
                           )}
+                          <ConfirmButton
+                            title={`Delete ${q.quote_number}?`}
+                            ariaLabel={`Delete ${q.quote_number}`}
+                            className="inline-flex h-8 items-center rounded-control p-1.5 text-ink-muted hover:bg-surface-muted hover:text-negative transition-colors"
+                            onConfirm={() => void handleDelete(q.id)}
+                          >
+                            <Trash2 size={14} />
+                          </ConfirmButton>
                         </div>
                       </td>
                     </tr>
@@ -162,6 +200,14 @@ export function QuotesHubClient({
               </tbody>
             </table>
           </div>
+
+          <TablePagination
+            total={filtered.length}
+            page={safePage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </Card>
       )}
     </div>

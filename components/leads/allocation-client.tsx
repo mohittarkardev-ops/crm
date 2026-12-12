@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -25,6 +25,9 @@ export function AllocationClient({
   dropdowns: MasterDropdownBundle;
 }) {
   const [rows, setRows] = useState<ExtendedMasterDataRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [targetStaffId, setTargetStaffId] = useState(staffList[0]?.id ?? "");
   const [onlyUnassigned, setOnlyUnassigned] = useState(true);
@@ -33,6 +36,9 @@ export function AllocationClient({
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  useEffect(() => {
+    setPage(1);
+  }, [onlyUnassigned, cityFilter, query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import * as XLSX from "xlsx";
 import { ArrowRightLeft, Download, Flame, Pencil, Plus, Search, Trash2, UploadCloud, X } from "lucide-react";
@@ -9,6 +10,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { CustomSelect } from "@/components/ui/custom-select";
+import { DatePicker } from "@/components/ui/date-picker";
 import { CONTROL } from "@/components/ui/field";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { toast } from "@/components/ui/toaster";
@@ -28,7 +30,11 @@ export function MasterDataClient({
   modelVariants: MasterModelVariantRow[];
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<MasterDataRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [query, setQuery] = useState("");
   const [cityFilter, setCityFilter] = useState("");
   const [hotOnly, setHotOnly] = useState(false);
@@ -41,6 +47,9 @@ export function MasterDataClient({
   const [form, setForm] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  useEffect(() => {
+    setPage(1);
+  }, [query, cityFilter, hotOnly]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,7 +124,7 @@ export function MasterDataClient({
     }
     toast(res.message ?? "Saved.");
     setModalOpen(false);
-    window.location.reload();
+    router.refresh();
   }
 
   async function handleDelete(id: string) {
@@ -142,7 +151,7 @@ export function MasterDataClient({
         toast(res.error ?? "Import failed.", "error");
       } else {
         toast(res.message ?? "Imported.");
-        window.location.reload();
+        router.refresh();
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not read file.", "error");
@@ -494,15 +503,16 @@ export function MasterDataClient({
                       ]}
                     />
                   </div>
-                  <label className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1">
                     <span className="font-medium text-ink-muted">Date of Registration</span>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={String(form.date_of_registration ?? "")}
-                      onChange={(e) => setField("date_of_registration", e.target.value)}
-                      className={cn(CONTROL, "h-9")}
+                      onChange={(v) => setField("date_of_registration", v)}
+                      maxToday
+                      placeholder="Select reg. date"
+                      className="h-9 text-xs"
                     />
-                  </label>
+                  </div>
                   <label className="flex flex-col gap-1">
                     <span className="font-medium text-ink-muted">YOM</span>
                     <input
@@ -598,15 +608,15 @@ export function MasterDataClient({
                       className={cn(CONTROL, "h-9")}
                     />
                   </label>
-                  <label className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1">
                     <span className="font-medium text-ink-muted">Insurance Due Date</span>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={String(form.insurance_due_date ?? "")}
-                      onChange={(e) => setField("insurance_due_date", e.target.value)}
-                      className={cn(CONTROL, "h-9")}
+                      onChange={(v) => setField("insurance_due_date", v)}
+                      placeholder="Select due date"
+                      className="h-9 text-xs"
                     />
-                  </label>
+                  </div>
                   <label className="flex flex-col gap-1">
                     <span className="font-medium text-ink-muted">IDV (₹)</span>
                     <input
@@ -617,16 +627,20 @@ export function MasterDataClient({
                       className={cn(CONTROL, "h-9 tabular-nums")}
                     />
                   </label>
-                  <label className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1">
                     <span className="font-medium text-ink-muted">NCB (%)</span>
-                    <input
-                      type="number"
-                      step="any"
+                    <CustomSelect
                       value={String(form.ncb ?? "")}
-                      onChange={(e) => setField("ncb", e.target.value)}
-                      className={cn(CONTROL, "h-9 tabular-nums")}
+                      onChange={(v) => setField("ncb", v)}
+                      options={[
+                        { value: "", label: "Select NCB" },
+                        ...dropdowns.ncbs.map((n) => {
+                          const clean = n.replace(/%/g, "").trim();
+                          return { value: clean, label: n.includes("%") ? n : `${clean}%` };
+                        }),
+                      ]}
                     />
-                  </label>
+                  </div>
                   <div className="flex flex-col gap-1">
                     <span className="font-medium text-ink-muted">Renewal Status</span>
                     <CustomSelect

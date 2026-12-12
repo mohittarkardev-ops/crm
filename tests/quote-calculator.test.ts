@@ -51,6 +51,51 @@ test("2. Package policy includes TP, PA to Owner, and Accessories", () => {
   assert.ok(q.finalPayablePremium > 10000);
 });
 
+test("2b. Reference portal CNG & Math.ceil logic matches exact portal figures", () => {
+  // Reference lead 73574 (PETROL, IDV 479400, Disc 85%, NCB 0, AddOn 0.52%, Fix 986, GST 18%) -> 6813
+  const petrol = calculateMotorQuote({
+    idv: 479400,
+    fuelType: "PETROL",
+    tariffRate: 3.191,
+    discountPercent: 85,
+    ncbPercent: 0,
+    addonRatePercent: 0.52,
+    fixedBenefit: 986,
+    policyType: "SAOD",
+    gstPercent: 18,
+  });
+  assert.equal(petrol.basicOdPremium, 15298);
+  assert.equal(petrol.discountAmount, 13004);
+  assert.equal(petrol.grossOdPremium, 2294);
+  assert.equal(petrol.addonPremium, 2493);
+  assert.equal(petrol.subtotalBeforeGst, 5773);
+  assert.equal(petrol.gstAmount, 1040);
+  assert.equal(petrol.finalPayablePremium, 6813);
+
+  // Reference lead 73252 (PETROL/CNG, IDV 968150, Disc 87%, NCB 20%, AddOn 0.37%, Fix 986, GST 18%) -> 9372
+  const cng = calculateMotorQuote({
+    idv: 968150,
+    fuelType: "PETROL/CNG",
+    tariffRate: 3.191,
+    discountPercent: 87,
+    ncbPercent: 20,
+    addonRatePercent: 0.37,
+    fixedBenefit: 986,
+    policyType: "SAOD",
+    gstPercent: 18,
+  });
+  assert.equal(cng.basicOdPremium, 30894);
+  assert.equal(cng.discountAmount, 26878);
+  assert.equal(cng.grossOdPremium, 4016);
+  assert.equal(cng.cngKitOd, 201);
+  assert.equal(cng.ncbAmount, 844);
+  assert.equal(cng.finalOdPremium, 3373);
+  assert.equal(cng.addonPremium, 3583);
+  assert.equal(cng.subtotalBeforeGst, 7942);
+  assert.equal(cng.gstAmount, 1430);
+  assert.equal(cng.finalPayablePremium, 9372);
+});
+
 test("3. matchAddonRate picks most specific matching rule", () => {
   const rules: AddonRateRule[] = [
     {

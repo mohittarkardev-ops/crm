@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { Download, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,11 @@ export function CityMasterClient({
   initialRows: MasterCityRow[];
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<MasterCityRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [cityFilter, setCityFilter] = useState("");
   const [codeFilter, setCodeFilter] = useState("");
   const [stateFilter, setStateFilter] = useState("");
@@ -96,7 +101,7 @@ export function CityMasterClient({
     }
     toast(res.message ?? "City saved.");
     setModalOpen(false);
-    window.location.reload();
+    router.refresh();
   }
 
   async function handleDelete(id: string) {

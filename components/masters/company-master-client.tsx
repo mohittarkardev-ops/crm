@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Building2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -21,7 +22,11 @@ export function CompanyMasterClient({
   initialRows: MasterCompanyRow[];
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<MasterCompanyRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [view, setView] = useState<"companies" | "branches">("companies");
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -107,7 +112,7 @@ export function CompanyMasterClient({
     }
     toast(res.message ?? "Company saved.");
     setModalOpen(false);
-    window.location.reload();
+    router.refresh();
   }
 
   async function handleDelete(id: string) {

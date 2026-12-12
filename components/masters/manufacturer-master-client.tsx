@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -21,7 +22,11 @@ export function ManufacturerMasterClient({
   initialRows: MasterManufacturerRow[];
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<MasterManufacturerRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [catFilter, setCatFilter] = useState<"ALL" | "2W" | "4W" | "CW">("ALL");
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -81,7 +86,7 @@ export function ManufacturerMasterClient({
     }
     toast(res.message ?? "Saved.");
     setModalOpen(false);
-    window.location.reload();
+    router.refresh();
   }
 
   async function handleDelete(id: string) {

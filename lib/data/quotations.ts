@@ -1,3 +1,4 @@
+import { pagedRows } from "@/lib/data/helpers";
 import { createClient } from "@/lib/supabase/server";
 
 export type QuotationRow = {
@@ -110,15 +111,20 @@ export async function getQuotationById(
 
 export async function getAllQuotations(): Promise<{ rows: QuotationRow[]; missingTable: boolean }> {
   const db = await createClient();
-  const { data, error } = await db
-    .from("quotations")
-    .select("*")
-    .order("updated_at", { ascending: false })
-    .limit(500);
+  const probe = await db.from("quotations").select("id").limit(1);
+  if (isMissingTable(probe.error)) return { rows: [], missingTable: true };
+  if (probe.error) throw new Error(`Quotations: ${probe.error.message}`);
 
-  if (isMissingTable(error)) return { rows: [], missingTable: true };
-  if (error) throw new Error(`Quotations: ${error.message}`);
-  return { rows: (data ?? []) as QuotationRow[], missingTable: false };
+  const rows = await pagedRows<QuotationRow>(
+    (from, to) =>
+      db
+        .from("quotations")
+        .select("*")
+        .order("updated_at", { ascending: false })
+        .range(from, to),
+    "Quotations",
+  );
+  return { rows, missingTable: false };
 }
 
 export type QuoteRequestSeedContext = {

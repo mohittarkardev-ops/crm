@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { Download, Pencil, Plus, Search, Trash2, UploadCloud, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,11 @@ export function DiscountRuleMatrixClient({
   dropdowns: MasterDropdownBundle;
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<DiscountRule[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [query, setQuery] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [importing, setImporting] = useState(false);
@@ -45,6 +50,9 @@ export function DiscountRuleMatrixClient({
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  useEffect(() => {
+    setPage(1);
+  }, [query, companyFilter]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -111,7 +119,7 @@ export function DiscountRuleMatrixClient({
     }
     toast(res.message ?? "Saved.");
     setModalOpen(false);
-    window.location.reload();
+    router.refresh();
   }
 
   async function handleDelete(id: string) {
@@ -137,7 +145,7 @@ export function DiscountRuleMatrixClient({
       if (!res.ok) toast(res.error ?? "Import failed.", "error");
       else {
         toast(res.message ?? "Imported.");
-        window.location.reload();
+        router.refresh();
       }
     } finally {
       setImporting(false);
@@ -419,16 +427,20 @@ export function DiscountRuleMatrixClient({
                   />
                 </div>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">NCB % (optional)</span>
-                  <input
-                    type="number"
+                  <CustomSelect
                     value={ncb}
-                    onChange={(e) => setNcb(e.target.value)}
-                    placeholder="Any"
-                    className={cn(CONTROL, "h-9 tabular-nums")}
+                    onChange={setNcb}
+                    options={[
+                      { value: "", label: "Any" },
+                      ...dropdowns.ncbs.map((n) => {
+                        const clean = n.replace(/%/g, "").trim();
+                        return { value: clean, label: n.includes("%") ? n : `${clean}%` };
+                      }),
+                    ]}
                   />
-                </label>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 border-t border-divider pt-3">

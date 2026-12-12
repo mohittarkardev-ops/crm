@@ -7,7 +7,6 @@ import {
   Megaphone,
   Settings,
   ShieldCheck,
-  BarChart3,
   Users,
   RefreshCcw,
   MessageSquareQuote,
@@ -58,7 +57,6 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Tools & Analytics
   { href: "/import", label: "Data Transfer", icon: UploadCloud, permission: "import.view" },
-  { href: "/reports", label: "Reports", icon: BarChart3, permission: "reports.view" },
 
   // Platform & Communications
   { href: "/notifications", label: "Notifications", icon: Bell, permission: "notifications.view" },

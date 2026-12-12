@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -26,7 +27,11 @@ export function ModelVariantMasterClient({
   fuelTypes: string[];
   canManage: boolean;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<MasterModelVariantRow[]>(initialRows);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [catFilter, setCatFilter] = useState<"ALL" | "2W" | "4W" | "CW">("ALL");
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -44,6 +49,9 @@ export function ModelVariantMasterClient({
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  useEffect(() => {
+    setPage(1);
+  }, [catFilter, query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -116,7 +124,7 @@ export function ModelVariantMasterClient({
     }
     toast(res.message ?? "Saved.");
     setModalOpen(false);
-    window.location.reload();
+    router.refresh();
   }
 
   async function handleDelete(id: string) {
@@ -149,9 +157,9 @@ export function ModelVariantMasterClient({
         <CardHeader
           title={
             <div>
-              <span>Models &amp; Variants</span>
+              <span>Models &amp; Manufacturers</span>
               <p className="mt-0.5 text-xs font-normal text-ink-muted">
-                Unified vehicle catalog linking Manufacturer, Model, Variant, CC, and Fuel Type.
+                Unified vehicle catalog linking Category, Manufacturer, Model, and Fuel Type.
               </p>
             </div>
           }
@@ -171,7 +179,7 @@ export function ModelVariantMasterClient({
               {canManage && (
                 <Button type="button" variant="primary" className="h-9 px-3.5 text-xs" onClick={openNew}>
                   <Plus size={14} />
-                  Add model / variant
+                  Add model
                 </Button>
               )}
             </div>
@@ -185,7 +193,7 @@ export function ModelVariantMasterClient({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search make, model, or variant…"
+              placeholder="Search make or model…"
               className={cn(CONTROL, "h-9 pl-8 text-xs")}
             />
           </div>
@@ -202,9 +210,7 @@ export function ModelVariantMasterClient({
                 <th className="py-2.5 pr-4 font-medium">Category</th>
                 <th className="py-2.5 pr-4 font-medium">Manufacturer</th>
                 <th className="py-2.5 pr-4 font-medium">Model</th>
-                <th className="py-2.5 pr-4 font-medium">Variant</th>
                 <th className="py-2.5 pr-4 font-medium">Fuel</th>
-                <th className="py-2.5 pr-4 font-medium text-right">CC</th>
                 <th className="py-2.5 pr-4 font-medium">Status</th>
                 {canManage && <th className="py-2.5 text-right font-medium">Actions</th>}
               </tr>
@@ -218,11 +224,7 @@ export function ModelVariantMasterClient({
                   </td>
                   <td className="py-2.5 pr-4 font-medium text-ink">{row.make}</td>
                   <td className="py-2.5 pr-4 font-semibold text-ink">{row.model}</td>
-                  <td className="py-2.5 pr-4 text-ink-muted">{row.variant || "—"}</td>
                   <td className="py-2.5 pr-4 text-ink-muted">{row.fuel_type || "—"}</td>
-                  <td className="py-2.5 pr-4 text-right tabular-nums text-ink-muted">
-                    {row.cubic_capacity ?? "—"}
-                  </td>
                   <td className="py-2.5 pr-4">
                     <Chip tone={row.is_active ? "positive" : "neutral"}>
                       {row.is_active ? "Active" : "Inactive"}
@@ -319,45 +321,12 @@ export function ModelVariantMasterClient({
                   />
                 </label>
 
-                <label className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Variant</span>
-                  <input
-                    type="text"
-                    value={variant}
-                    onChange={(e) => setVariant(e.target.value)}
-                    placeholder="e.g. VXI AGS"
-                    className={cn(CONTROL, "h-9")}
-                  />
-                </label>
-
                 <div className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">Fuel type</span>
                   <CustomSelect value={fuelType} onChange={setFuelType} options={fuelOptions} />
                 </div>
 
-                <label className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Cubic capacity (CC)</span>
-                  <input
-                    type="number"
-                    value={cc}
-                    onChange={(e) => setCc(e.target.value)}
-                    placeholder="e.g. 1197"
-                    className={cn(CONTROL, "h-9 tabular-nums")}
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Seating capacity</span>
-                  <input
-                    type="number"
-                    value={seating}
-                    onChange={(e) => setSeating(e.target.value)}
-                    placeholder="e.g. 5"
-                    className={cn(CONTROL, "h-9 tabular-nums")}
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
+                <label className="flex flex-col gap-1 col-span-2">
                   <span className="font-medium text-ink-muted">Body type</span>
                   <input
                     type="text"

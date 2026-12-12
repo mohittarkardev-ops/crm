@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/module-types";
-import { audit, authorize, dbMessage, done, fail, normalizeMobile, resolveInsurer } from "@/lib/actions/shared";
+import { audit, authorize, dbMessage, done, fail, normalizeMobile, NOT_ALLOWED, NOT_STAFF, resolveInsurer } from "@/lib/actions/shared";
+import { getStaff } from "@/lib/auth";
+import { can } from "@/lib/rbac/permissions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -295,8 +297,9 @@ export async function updateLeadRemark(payload: {
   policy_no_and_code?: string;
   payment_link?: string;
 }): Promise<ActionState> {
-  const auth = await authorize("masters.view");
-  if (!auth.staff) return auth.error;
+  const { staff } = await getStaff();
+  if (!staff) return fail(NOT_STAFF);
+  if (!can(staff, "masters.manage") && !can(staff, "quotes.update")) return fail(NOT_ALLOWED);
   if (!UUID.test(payload.id)) return fail("Invalid lead ID.");
 
   const isConverted = payload.renewal_status.toLowerCase() === "converted";
@@ -320,7 +323,7 @@ export async function updateLeadRemark(payload: {
     .eq("id", payload.id);
 
   if (res.error) return fail(dbMessage(res.error));
-  await audit(db, auth.staff.id, "lead.remark_update", "master_data", payload.id);
+  await audit(db, staff.id, "lead.remark_update", "master_data", payload.id);
   revalidatePath("/leads");
   revalidatePath("/allocation");
   revalidatePath("/converted");
@@ -338,8 +341,9 @@ export async function saveLeadQuoteSnapshot(payload: {
   gst_percent: number;
   final_premium: number;
 }): Promise<ActionState> {
-  const auth = await authorize("masters.view");
-  if (!auth.staff) return auth.error;
+  const { staff } = await getStaff();
+  if (!staff) return fail(NOT_STAFF);
+  if (!can(staff, "masters.manage") && !can(staff, "quotes.update")) return fail(NOT_ALLOWED);
   if (!UUID.test(payload.id)) return fail("Invalid lead ID.");
 
   const db = await createClient();
@@ -361,7 +365,7 @@ export async function saveLeadQuoteSnapshot(payload: {
     .eq("id", payload.id);
 
   if (res.error) return fail(dbMessage(res.error));
-  await audit(db, auth.staff.id, "lead.quote_saved", "master_data", payload.id);
+  await audit(db, staff.id, "lead.quote_saved", "master_data", payload.id);
   revalidatePath(`/leads/${payload.id}/quote`);
   revalidatePath("/leads");
   return done("Quotation saved to lead.");
@@ -375,11 +379,15 @@ export async function updateConvertedIssuance(payload: {
   tracking_number?: string;
   policy_number?: string;
 }): Promise<ActionState> {
-  const auth = await authorize("masters.view");
-  if (!auth.staff) return auth.error;
+  const { staff } = await getStaff();
+  if (!staff) return fail(NOT_STAFF);
+  if (!can(staff, "masters.manage") && !can(staff, "policies.create")) return fail(NOT_ALLOWED);
   if (!UUID.test(payload.id)) return fail("Invalid lead ID.");
 
   const trimmedPolicyNo = payload.policy_number?.trim() || "";
+  if (payload.policy_issuance_status === "Issued" && !trimmedPolicyNo) {
+    return fail("Enter a policy number to mark this lead as Issued.");
+  }
   const db = await createClient();
   const res = await db
     .from("master_data")
@@ -394,7 +402,7 @@ export async function updateConvertedIssuance(payload: {
     .eq("id", payload.id);
 
   if (res.error) return fail(dbMessage(res.error));
-  await audit(db, auth.staff.id, "converted.issuance_update", "master_data", payload.id);
+  await audit(db, staff.id, "converted.issuance_update", "master_data", payload.id);
   revalidatePath("/converted");
 
   if (payload.policy_issuance_status !== "Issued" || !trimmedPolicyNo) {
@@ -429,7 +437,7 @@ export async function updateConvertedIssuance(payload: {
         return done(`Issuance updated (client sync failed: ${createdUser.error?.message ?? "unknown error"}).`);
       }
       userId = createdUser.data.id as string;
-      await audit(db, auth.staff.id, "client.create", "user", userId);
+      await audit(db, staff.id, "client.create", "user", userId);
     }
   }
 
@@ -509,7 +517,7 @@ export async function updateConvertedIssuance(payload: {
       return done(`Issuance updated (policy create failed: ${ins.error ? dbMessage(ins.error) : "unknown error"}).`);
     }
     policyId = ins.data.id as string;
-    await audit(db, auth.staff.id, "policy.create", "policy", policyId);
+    await audit(db, staff.id, "policy.create", "policy", policyId);
   }
 
   await db
