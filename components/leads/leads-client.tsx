@@ -60,7 +60,6 @@ const STATUS_TABS = [
   { key: "hot", label: "Hot" },
   { key: "positive", label: "Positive" },
   { key: "quote sent", label: "Quote Sent" },
-  { key: "converted", label: "Converted" },
   { key: "lost", label: "Lost" },
 ];
 
