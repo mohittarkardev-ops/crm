@@ -39,21 +39,16 @@ function fmt(n: number): string {
 }
 
 function pairCoverages(rawList: string[]): [string, string][] {
-  const pairs: [string, string][] = [];
-  let i = 0;
-  while (i < rawList.length) {
-    const cur = rawList[i]?.trim() ?? "";
-    const colonIdx = cur.indexOf(":");
-    if (colonIdx > 0 && colonIdx < cur.length - 1) {
-      pairs.push([cur.slice(0, colonIdx).trim().toUpperCase(), cur.slice(colonIdx + 1).trim().toUpperCase()]);
-      i += 1;
-    } else {
-      const next = rawList[i + 1]?.trim() ?? "";
-      pairs.push([cur.toUpperCase(), next.toUpperCase()]);
-      i += 2;
-    }
-  }
-  return pairs;
+  return rawList
+    .map((item) => item?.trim() ?? "")
+    .filter(Boolean)
+    .map((cur) => {
+      const colonIdx = cur.indexOf(":");
+      if (colonIdx > 0) {
+        return [cur.slice(0, colonIdx).trim().toUpperCase(), cur.slice(colonIdx + 1).trim().toUpperCase()];
+      }
+      return [cur.toUpperCase(), ""];
+    });
 }
 
 const DEFAULT_COVERAGES: string[] = [

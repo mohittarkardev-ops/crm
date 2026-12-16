@@ -31,44 +31,29 @@ function fmtNum(n: number): string {
 }
 
 function pairCoverages(rawList: string[]): [string, string][] {
-  const pairs: [string, string][] = [];
-  let i = 0;
-  while (i < rawList.length) {
-    const cur = rawList[i]?.trim() ?? "";
-    const colonIdx = cur.indexOf(":");
-    if (colonIdx > 0 && colonIdx < cur.length - 1) {
-      pairs.push([cur.slice(0, colonIdx).trim().toUpperCase(), cur.slice(colonIdx + 1).trim().toUpperCase()]);
-      i += 1;
-    } else {
-      const next = rawList[i + 1]?.trim() ?? "";
-      pairs.push([cur.toUpperCase(), next.toUpperCase()]);
-      i += 2;
-    }
-  }
-  return pairs;
+  return rawList
+    .map((item) => item?.trim() ?? "")
+    .filter(Boolean)
+    .map((cur) => {
+      const colonIdx = cur.indexOf(":");
+      if (colonIdx > 0) {
+        return [cur.slice(0, colonIdx).trim().toUpperCase(), cur.slice(colonIdx + 1).trim().toUpperCase()];
+      }
+      return [cur.toUpperCase(), ""];
+    });
 }
 
 const DEFAULT_COVERAGES: string[] = [
-  "CASHLESS CLAIM SETTLEMENT",
-  "AUTHORISED WORKSHOP",
-  "ZERO DEPRECIATION (BUMPER TO BUMPER)",
-  "FIBER, RUBBER, GLASS, PLASTIC, METAL, DENT & PAINT",
-  "ENGINE COVER ACCIDENTAL",
-  "COVER IN CASE OF ACCIDENT ONLY",
-  "CONSUMABLES COVER",
-  "(NUT BOLT, RIVETS, COOLANT, OIL, BEARINGS, AIR BAG)",
-  "ENGINE PROTECTION COVER (100% COVER)",
-  "DUE TO WATER AND OIL DAMAGE",
-  "GEARBOX PROTECTION COVER",
-  "DUE TO WATER AND OIL DAMAGE",
-  "TYRE COVER ACCIDENTAL",
-  "TYRE REPLACEMENT IN CASE OF ACCIDENTAL DAMAGE",
-  "NATURAL DISASTERS COVER",
-  "FLOODS, EARTHQUAKES, FIRE, STORMS, CYCLONE",
-  "KEY REPLACEMENT COVER",
-  "REIMBURSEMENT OF CAR KEY & LOCK DAMAGES",
-  "24X7 ROAD SIDE ASSISTANCE COVER",
-  "(RSA TOLL FREE NUMBER - 1800-267-9000)",
+  "CASHLESS CLAIM SETTLEMENT: AUTHORISED WORKSHOP",
+  "ZERO DEPRECIATION (BUMPER TO BUMPER): FIBER, RUBBER, GLASS, PLASTIC, METAL, DENT & PAINT",
+  "ENGINE COVER ACCIDENTAL: COVER IN CASE OF ACCIDENT ONLY",
+  "CONSUMABLES COVER: (NUT BOLT, RIVETS, COOLANT, OIL, BEARINGS, AIR BAG)",
+  "ENGINE PROTECTION COVER (100% COVER): DUE TO WATER AND OIL DAMAGE",
+  "GEARBOX PROTECTION COVER: DUE TO WATER AND OIL DAMAGE",
+  "TYRE COVER ACCIDENTAL: TYRE REPLACEMENT IN CASE OF ACCIDENTAL DAMAGE",
+  "NATURAL DISASTERS COVER: FLOODS, EARTHQUAKES, FIRE, STORMS, CYCLONE",
+  "KEY REPLACEMENT COVER: REIMBURSEMENT OF CAR KEY & LOCK DAMAGES",
+  "24X7 ROAD SIDE ASSISTANCE COVER: (RSA TOLL FREE NUMBER - 1800-267-9000)",
 ];
 
 export function QuotationSheet(props: QuotationSheetProps) {

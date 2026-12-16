@@ -32,7 +32,9 @@ export default async function UnifiedQuoteGeneratorPage({
     getMasterModelsVariants(),
   ]);
 
-  const coverages = coveragesRes.rows.filter((c) => c.is_active).map((c) => c.name);
+  const coverages = coveragesRes.rows
+    .filter((c) => c.is_active)
+    .map((c) => (c.description?.trim() ? `${c.name}: ${c.description.trim()}` : c.name));
 
   let source: QuoteGeneratorSource = {
     mode: "standalone",
