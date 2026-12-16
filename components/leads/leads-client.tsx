@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Calculator, ExternalLink, Flame, MessageSquareText, Scale, Search, Upload, X } from "lucide-react";
+import { Calculator, Flame, MessageSquareText, Scale, Search, X } from "lucide-react";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
@@ -12,7 +12,7 @@ import { CONTROL } from "@/components/ui/field";
 import { InsurerLogo } from "@/components/ui/insurer-logo";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { toast } from "@/components/ui/toaster";
-import { getLeadKycUrl, saveLeadFollowupWithKyc } from "@/lib/actions/rate-matrices";
+import { updateLeadRemark } from "@/lib/actions/rate-matrices";
 import { cn } from "@/lib/cn";
 import { todayIST } from "@/lib/dates";
 import type { MasterCompanyRow, MasterDropdownBundle } from "@/lib/data/masters";
@@ -75,9 +75,6 @@ export function LeadsClient({
   const [prevPremium, setPrevPremium] = useState("");
   const [altMobile, setAltMobile] = useState("");
   const [paymentLink, setPaymentLink] = useState("");
-  const [paymentMode, setPaymentMode] = useState("");
-  const [paymentDate, setPaymentDate] = useState("");
-  const [kycFile, setKycFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Multi-insurer comparison modal state
@@ -186,7 +183,6 @@ export function LeadsClient({
   }, [compareRow, companies, addonRates, discountRules, cmpPlan, cmpNcb]);
 
   function openRemarkModal(r: ExtendedMasterDataRow) {
-    const extra = (r.extra_data && typeof r.extra_data === "object" ? r.extra_data : {}) as Record<string, unknown>;
     setRemarkRow(r);
     setStatusVal(r.renewal_status || "New");
     setRemarkVal(r.remark ?? "");
@@ -196,30 +192,23 @@ export function LeadsClient({
     setPrevPremium(r.previous_year_premium !== null ? String(r.previous_year_premium) : "");
     setAltMobile(r.alternate_mobile ?? "");
     setPaymentLink(r.payment_link ?? "");
-    setPaymentMode(typeof extra.payment_mode === "string" ? extra.payment_mode : "");
-    setPaymentDate(typeof extra.payment_date === "string" ? extra.payment_date : r.cheque_received_date ?? "");
-    setKycFile(null);
   }
 
   async function handleSaveRemark(e: React.FormEvent) {
     e.preventDefault();
     if (!remarkRow) return;
     setBusy(true);
-    const fd = new FormData();
-    fd.set("id", remarkRow.id);
-    fd.set("renewal_status", statusVal);
-    fd.set("remark", remarkVal);
-    fd.set("is_hot", String(isHot));
-    fd.set("previous_claim_amount", prevClaim !== "" ? prevClaim : "0");
-    fd.set("previous_ncb", prevNcb !== "" ? prevNcb : "0");
-    if (prevPremium !== "") fd.set("previous_year_premium", prevPremium);
-    fd.set("alternate_mobile", altMobile);
-    fd.set("payment_link", paymentLink);
-    fd.set("payment_mode", paymentMode);
-    fd.set("payment_date", paymentDate);
-    if (kycFile) fd.set("kyc_document", kycFile);
-
-    const res = await saveLeadFollowupWithKyc(fd);
+    const res = await updateLeadRemark({
+      id: remarkRow.id,
+      renewal_status: statusVal,
+      remark: remarkVal,
+      is_hot: isHot,
+      previous_claim_amount: prevClaim !== "" ? Number(prevClaim) : 0,
+      previous_ncb: prevNcb !== "" ? Number(prevNcb) : 0,
+      previous_year_premium: prevPremium !== "" ? Number(prevPremium) : null,
+      alternate_mobile: altMobile,
+      payment_link: paymentLink,
+    });
     setBusy(false);
     if (!res.ok) {
       toast(res.error ?? "Failed to update remark.", "error");
@@ -228,30 +217,12 @@ export function LeadsClient({
     setRows((prev) =>
       prev.map((item) =>
         item.id === remarkRow.id
-          ? {
-              ...item,
-              renewal_status: statusVal,
-              remark: remarkVal,
-              is_hot: isHot,
-              ...(res.extra_data ? { extra_data: res.extra_data } : {}),
-              ...(statusVal.trim().toLowerCase() === "converted" && paymentDate
-                ? { cheque_received_date: paymentDate }
-                : {}),
-            }
+          ? { ...item, renewal_status: statusVal, remark: remarkVal, is_hot: isHot }
           : item,
       ),
     );
     toast(res.message ?? "Updated.");
     setRemarkRow(null);
-  }
-
-  async function handleViewKyc(id: string) {
-    const res = await getLeadKycUrl(id);
-    if (!res.ok || !res.url) {
-      toast(res.error ?? "Could not open KYC document.", "error");
-      return;
-    }
-    window.open(res.url, "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -576,68 +547,7 @@ export function LeadsClient({
                     className={cn(CONTROL, "py-2")}
                   />
                 </label>
-                {statusVal.trim().toLowerCase() === "converted" && (
-                  <>
-                    <div className="flex flex-col gap-1">
-                      <span className="font-medium text-ink-muted">Mode of Payment *</span>
-                      <CustomSelect
-                        value={paymentMode}
-                        onChange={setPaymentMode}
-                        placeholder="Select mode…"
-                        options={[
-                          { value: "Cash", label: "Cash" },
-                          { value: "Cheque", label: "Cheque" },
-                          { value: "Online", label: "Online" },
-                        ]}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <span className="font-medium text-ink-muted">Date of Payment *</span>
-                      <DatePicker value={paymentDate} onChange={setPaymentDate} />
-                    </div>
-                    <div className="flex flex-col gap-1.5 col-span-2">
-                      <span className="font-medium text-ink-muted">
-                        KYC Document (JPG / PDF) · Saved for {remarkRow.registration_no}
-                      </span>
-                      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-control border border-dashed border-divider bg-surface-muted/40 px-3 py-2 text-xs hover:border-ink-muted">
-                        <span className="inline-flex items-center gap-2 truncate text-ink">
-                          <Upload size={14} className="shrink-0 text-ink-muted" />
-                          {kycFile ? kycFile.name : "Choose JPG or PDF file…"}
-                        </span>
-                        <input
-                          type="file"
-                          accept=".jpg,.jpeg,.pdf,image/jpeg,application/pdf"
-                          className="sr-only"
-                          onChange={(e) => setKycFile(e.target.files?.[0] ?? null)}
-                        />
-                        <span className="shrink-0 rounded-control bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-muted shadow-xs">
-                          Browse
-                        </span>
-                      </label>
-                      {typeof (remarkRow.extra_data as Record<string, unknown> | null)?.kyc_document_name === "string" && (
-                        <div className="flex items-center justify-between rounded-control bg-surface-muted/60 px-2.5 py-1.5 text-[11px]">
-                          <span className="truncate text-ink-muted">
-                            Saved KYC:{" "}
-                            <strong className="text-ink">
-                              {String((remarkRow.extra_data as Record<string, unknown>).kyc_document_name)}
-                            </strong>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleViewKyc(remarkRow.id)}
-                            className="inline-flex shrink-0 items-center gap-1 font-medium text-ink hover:underline"
-                          >
-                            <ExternalLink size={12} />
-                            View
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {statusVal.trim().toLowerCase() !== "converted" &&
-                  (remarkRow.insurance_type ?? "").trim().toLowerCase() === "renewal" && (
+                {(remarkRow.insurance_type ?? "").trim().toLowerCase() === "renewal" && (
                   <>
                     <label className="flex flex-col gap-1">
                       <span className="font-medium text-ink-muted">Previous Year Premium (₹)</span>

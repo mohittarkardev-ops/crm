@@ -12,7 +12,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { CONTROL } from "@/components/ui/field";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { toast } from "@/components/ui/toaster";
-import { getLeadKycUrl, updateConvertedIssuance } from "@/lib/actions/rate-matrices";
+import { updateConvertedIssuance } from "@/lib/actions/rate-matrices";
 import { cn } from "@/lib/cn";
 import type { ExtendedMasterDataRow } from "@/lib/data/rate-matrices";
 import { formatDate, formatINR } from "@/lib/format";
@@ -207,24 +207,6 @@ export function ConvertedClient({ initialRows }: { initialRows: ExtendedMasterDa
                   </td>
                   <td className="py-2.5 text-right">
                     <div className="inline-flex items-center gap-1">
-                      {typeof (r.extra_data as Record<string, unknown> | null)?.kyc_document_path === "string" && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await getLeadKycUrl(r.id);
-                            if (!res.ok || !res.url) {
-                              toast(res.error ?? "Could not open KYC document.", "error");
-                              return;
-                            }
-                            window.open(res.url, "_blank", "noopener,noreferrer");
-                          }}
-                          title="View KYC document"
-                          className="inline-flex h-7 items-center gap-1 rounded-control border border-divider px-2 text-[11px] font-medium text-ink-muted hover:bg-surface-muted hover:text-ink"
-                        >
-                          <ExternalLink size={12} />
-                          KYC
-                        </button>
-                      )}
                       {r.linked_policy_id && (
                         <Link
                           href={`/policies/${r.linked_policy_id}`}
