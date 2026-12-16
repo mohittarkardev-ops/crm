@@ -12,7 +12,17 @@ import { CONTROL } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { toast } from "@/components/ui/toaster";
-import { deleteMasterModelVariant, saveMasterModelVariant } from "@/lib/actions/masters";
+import {
+  exportMasterSheet,
+  MasterBulkActions,
+  useMasterSelection,
+} from "@/components/masters/master-bulk-tools";
+import {
+  bulkDeleteMasterModels,
+  deleteMasterModelVariant,
+  importMasterModels,
+  saveMasterModelVariant,
+} from "@/lib/actions/masters";
 import { cn } from "@/lib/cn";
 import type { MasterModelVariantRow } from "@/lib/data/masters";
 
@@ -47,6 +57,7 @@ export function ModelVariantMasterClient({
   const [bodyType, setBodyType] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   useEffect(() => {
@@ -137,6 +148,49 @@ export function ModelVariantMasterClient({
     toast(res.message ?? "Deleted.");
   }
 
+  const sel = useMasterSelection(filtered, paged);
+
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    const res = await bulkDeleteMasterModels(Array.from(sel.selectedIds));
+    setBulkDeleting(false);
+    if (!res.ok) {
+      toast(res.error ?? "Failed to delete selected models.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => !sel.selectedIds.has(r.id)));
+    sel.clearSelection();
+    toast(res.message ?? "Deleted selected models.");
+    router.refresh();
+  }
+
+  function handleExport() {
+    const source = sel.selectedIds.size > 0 ? filtered.filter((r) => sel.selectedIds.has(r.id)) : filtered;
+    exportMasterSheet(
+      source.map((r) => ({
+        category: r.category,
+        make: r.make,
+        model: r.model,
+        fuel_type: r.fuel_type ?? "",
+        body_type: r.body_type ?? "",
+        is_popular: r.is_popular,
+        is_active: r.is_active,
+      })),
+      "master-models",
+      "Models",
+    );
+  }
+
+  async function handleImportRows(json: Record<string, unknown>[]) {
+    const res = await importMasterModels(json);
+    if (!res.ok) {
+      toast(res.error ?? "Import failed.", "error");
+      return;
+    }
+    toast(res.message ?? "Models imported.");
+    router.refresh();
+  }
+
   const mfgOptions = useMemo(() => {
     const set = new Set(manufacturers);
     if (make && !set.has(make)) set.add(make);
@@ -176,6 +230,17 @@ export function ModelVariantMasterClient({
                 value={catFilter}
                 onChange={setCatFilter}
               />
+              <MasterBulkActions
+                canManage={canManage}
+                selectedCount={sel.selectedIds.size}
+                filteredCount={filtered.length}
+                onSelectAllFiltered={sel.selectAllFiltered}
+                onClearSelection={sel.clearSelection}
+                onBulkDelete={handleBulkDelete}
+                onExport={handleExport}
+                onImportRows={handleImportRows}
+                deleting={bulkDeleting}
+              />
               {canManage && (
                 <Button type="button" variant="primary" className="h-9 px-3.5 text-xs" onClick={openNew}>
                   <Plus size={14} />
@@ -206,6 +271,16 @@ export function ModelVariantMasterClient({
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-divider text-ink-muted">
+                {canManage && (
+                  <th className="py-2.5 pr-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={sel.allVisibleSelected}
+                      onChange={sel.toggleVisible}
+                      aria-label="Select all visible models"
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 pr-4 font-medium w-10">#</th>
                 <th className="py-2.5 pr-4 font-medium">Category</th>
                 <th className="py-2.5 pr-4 font-medium">Manufacturer</th>
@@ -218,6 +293,16 @@ export function ModelVariantMasterClient({
             <tbody className="divide-y divide-divider/60">
               {paged.map((row, idx) => (
                 <tr key={row.id} className="hover:bg-surface-muted/40 transition-colors">
+                  {canManage && (
+                    <td className="py-2.5 pr-3">
+                      <input
+                        type="checkbox"
+                        checked={sel.selectedIds.has(row.id)}
+                        onChange={() => sel.toggleOne(row.id)}
+                        aria-label={`Select ${row.make} ${row.model}`}
+                      />
+                    </td>
+                  )}
                   <td className="py-2.5 pr-4 tabular-nums text-ink-faint">{(page - 1) * pageSize + idx + 1}</td>
                   <td className="py-2.5 pr-4">
                     <Chip tone="neutral">{row.category}</Chip>

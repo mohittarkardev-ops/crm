@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import * as XLSX from "xlsx";
-import { Download, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
@@ -11,7 +10,17 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { CONTROL } from "@/components/ui/field";
 import { toast } from "@/components/ui/toaster";
-import { deleteMasterCity, saveMasterCity } from "@/lib/actions/masters";
+import {
+  exportMasterSheet,
+  MasterBulkActions,
+  useMasterSelection,
+} from "@/components/masters/master-bulk-tools";
+import {
+  bulkDeleteMasterCities,
+  deleteMasterCity,
+  importMasterCities,
+  saveMasterCity,
+} from "@/lib/actions/masters";
 import { cn } from "@/lib/cn";
 import type { MasterCityRow } from "@/lib/data/masters";
 
@@ -38,6 +47,7 @@ export function CityMasterClient({
   const [stateName, setStateName] = useState("Gujarat");
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const states = useMemo(
     () => Array.from(new Set(rows.map((r) => r.state))).sort(),
@@ -55,11 +65,44 @@ export function CityMasterClient({
     );
   }, [rows, cityFilter, codeFilter, stateFilter]);
 
+  const sel = useMasterSelection(filtered, filtered);
+
   function handleExport() {
-    const ws = XLSX.utils.json_to_sheet(filtered);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "CitiesRTO");
-    XLSX.writeFile(wb, `all-india-rto-cities-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const source = sel.selectedIds.size > 0 ? filtered.filter((r) => sel.selectedIds.has(r.id)) : filtered;
+    exportMasterSheet(
+      source.map((r) => ({
+        name: r.name,
+        rto_code: r.rto_code,
+        state: r.state,
+        is_active: r.is_active,
+      })),
+      "all-india-rto-cities",
+      "CitiesRTO",
+    );
+  }
+
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    const res = await bulkDeleteMasterCities(Array.from(sel.selectedIds));
+    setBulkDeleting(false);
+    if (!res.ok) {
+      toast(res.error ?? "Failed to delete selected cities.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => !sel.selectedIds.has(r.id)));
+    sel.clearSelection();
+    toast(res.message ?? "Deleted selected cities.");
+    router.refresh();
+  }
+
+  async function handleImportRows(json: Record<string, unknown>[]) {
+    const res = await importMasterCities(json);
+    if (!res.ok) {
+      toast(res.error ?? "Import failed.", "error");
+      return;
+    }
+    toast(res.message ?? "Cities imported.");
+    router.refresh();
   }
 
   function openNew() {
@@ -128,10 +171,17 @@ export function CityMasterClient({
           }
           action={
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" className="h-9 px-3 text-xs" onClick={handleExport}>
-                <Download size={14} />
-                Export
-              </Button>
+              <MasterBulkActions
+                canManage={canManage}
+                selectedCount={sel.selectedIds.size}
+                filteredCount={filtered.length}
+                onSelectAllFiltered={sel.selectAllFiltered}
+                onClearSelection={sel.clearSelection}
+                onBulkDelete={handleBulkDelete}
+                onExport={handleExport}
+                onImportRows={handleImportRows}
+                deleting={bulkDeleting}
+              />
               {canManage && (
                 <Button type="button" variant="primary" className="h-9 px-3.5 text-xs" onClick={openNew}>
                   <Plus size={14} />
@@ -186,6 +236,16 @@ export function CityMasterClient({
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-divider text-ink-muted">
+                {canManage && (
+                  <th className="py-2.5 pr-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={sel.allVisibleSelected}
+                      onChange={sel.toggleVisible}
+                      aria-label="Select all visible cities"
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 pr-4 font-medium w-12">#</th>
                 <th className="py-2.5 pr-4 font-medium">City</th>
                 <th className="py-2.5 pr-4 font-medium">Code</th>
@@ -204,6 +264,16 @@ export function CityMasterClient({
               ) : (
                 filtered.map((row, idx) => (
                   <tr key={row.id} className="hover:bg-surface-muted/40 transition-colors">
+                    {canManage && (
+                      <td className="py-2.5 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={sel.selectedIds.has(row.id)}
+                          onChange={() => sel.toggleOne(row.id)}
+                          aria-label={`Select ${row.name}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-2.5 pr-4 tabular-nums text-ink-faint">{idx + 1}</td>
                     <td className="py-2.5 pr-4 font-semibold text-ink">{row.name}</td>
                     <td className="py-2.5 pr-4 font-mono font-semibold text-ink">{row.rto_code}</td>

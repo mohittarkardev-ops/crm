@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import * as XLSX from "xlsx";
-import { Download, Pencil, Plus, Search, Trash2, UploadCloud, X } from "lucide-react";
+import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
@@ -12,7 +11,17 @@ import { CustomSelect } from "@/components/ui/custom-select";
 import { CONTROL } from "@/components/ui/field";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { toast } from "@/components/ui/toaster";
-import { deleteAddonRateRule, importAddonRateRules, saveAddonRateRule } from "@/lib/actions/rate-matrices";
+import {
+  exportMasterSheet,
+  MasterBulkActions,
+  useMasterSelection,
+} from "@/components/masters/master-bulk-tools";
+import {
+  bulkDeleteAddonRateRules,
+  deleteAddonRateRule,
+  importAddonRateRules,
+  saveAddonRateRule,
+} from "@/lib/actions/rate-matrices";
 import { cn } from "@/lib/cn";
 import type { MasterDropdownBundle } from "@/lib/data/masters";
 import type { AddonRateRule } from "@/lib/quote-calculator";
@@ -33,8 +42,7 @@ export function AddonRateMatrixClient({
   }, [initialRows]);
   const [query, setQuery] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
-  const [importing, setImporting] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AddonRateRule | null>(null);
@@ -133,32 +141,38 @@ export function AddonRateMatrixClient({
     toast(res.message ?? "Deleted.");
   }
 
-  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setImporting(true);
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
-      const res = await importAddonRateRules(json);
-      if (!res.ok) toast(res.error ?? "Import failed.", "error");
-      else {
-        toast(res.message ?? "Imported.");
-        router.refresh();
-      }
-    } finally {
-      setImporting(false);
-      if (fileRef.current) fileRef.current.value = "";
+  const paged = useMemo(
+    () => filtered.slice((page - 1) * pageSize, page * pageSize),
+    [filtered, page, pageSize],
+  );
+  const sel = useMasterSelection(filtered, paged);
+
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    const res = await bulkDeleteAddonRateRules(Array.from(sel.selectedIds));
+    setBulkDeleting(false);
+    if (!res.ok) {
+      toast(res.error ?? "Failed to delete selected rules.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => !sel.selectedIds.has(r.id)));
+    sel.clearSelection();
+    toast(res.message ?? "Deleted selected rules.");
+    router.refresh();
+  }
+
+  async function handleImportRows(json: Record<string, unknown>[]) {
+    const res = await importAddonRateRules(json);
+    if (!res.ok) toast(res.error ?? "Import failed.", "error");
+    else {
+      toast(res.message ?? "Imported.");
+      router.refresh();
     }
   }
 
   function handleExport() {
-    const ws = XLSX.utils.json_to_sheet(filtered);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "AddOnRates");
-    XLSX.writeFile(wb, `addon-rates-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const source = sel.selectedIds.size > 0 ? filtered.filter((r) => sel.selectedIds.has(r.id)) : filtered;
+    exportMasterSheet(source as unknown as Record<string, unknown>[], "addon-rates", "AddOnRates");
   }
 
   return (
@@ -175,34 +189,22 @@ export function AddonRateMatrixClient({
           }
           action={
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" className="h-9 px-3 text-xs" onClick={handleExport}>
-                <Download size={14} />
-                Export
-              </Button>
+              <MasterBulkActions
+                canManage={canManage}
+                selectedCount={sel.selectedIds.size}
+                filteredCount={filtered.length}
+                onSelectAllFiltered={sel.selectAllFiltered}
+                onClearSelection={sel.clearSelection}
+                onBulkDelete={handleBulkDelete}
+                onExport={handleExport}
+                onImportRows={handleImportRows}
+                deleting={bulkDeleting}
+              />
               {canManage && (
-                <>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept=".csv,.xlsx,.xls"
-                    className="hidden"
-                    onChange={(e) => void handleImport(e)}
-                  />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="h-9 px-3 text-xs"
-                    loading={importing}
-                    onClick={() => fileRef.current?.click()}
-                  >
-                    <UploadCloud size={14} />
-                    Import Excel
-                  </Button>
-                  <Button type="button" variant="primary" className="h-9 px-3.5 text-xs" onClick={openNew}>
-                    <Plus size={14} />
-                    Add AddOn rate
-                  </Button>
-                </>
+                <Button type="button" variant="primary" className="h-9 px-3.5 text-xs" onClick={openNew}>
+                  <Plus size={14} />
+                  Add AddOn rate
+                </Button>
               )}
             </div>
           }
@@ -240,6 +242,16 @@ export function AddonRateMatrixClient({
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-divider text-ink-muted whitespace-nowrap">
+                {canManage && (
+                  <th className="py-2.5 pr-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={sel.allVisibleSelected}
+                      onChange={sel.toggleVisible}
+                      aria-label="Select all visible rules"
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 pr-4 font-medium w-10">#</th>
                 <th className="py-2.5 pr-4 font-medium">Company</th>
                 <th className="py-2.5 pr-4 font-medium">AddOn Plan</th>
@@ -261,8 +273,18 @@ export function AddonRateMatrixClient({
                   </td>
                 </tr>
               ) : (
-                filtered.slice((page - 1) * pageSize, page * pageSize).map((r, idx) => (
+                paged.map((r, idx) => (
                   <tr key={r.id} className="hover:bg-surface-muted/40 transition-colors whitespace-nowrap">
+                    {canManage && (
+                      <td className="py-2.5 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={sel.selectedIds.has(r.id)}
+                          onChange={() => sel.toggleOne(r.id)}
+                          aria-label={`Select ${r.company_name} ${r.addon_plan}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-2.5 pr-4 tabular-nums text-ink-faint">{(page - 1) * pageSize + idx + 1}</td>
                     <td className="py-2.5 pr-4 font-semibold text-ink">{r.company_name}</td>
                     <td className="py-2.5 pr-4">

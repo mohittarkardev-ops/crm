@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { CustomSelect } from "@/components/ui/custom-select";
-import { DatePicker } from "@/components/ui/date-picker";
 import { CONTROL } from "@/components/ui/field";
 import { toast } from "@/components/ui/toaster";
 import { saveUnifiedQuotation } from "@/lib/actions/quotations";
@@ -89,30 +88,16 @@ export function QuoteCalculatorClient({
     activeCompanies[0]?.name ||
     "";
 
-  // Customer & Vehicle editable snapshot (especially useful for Standalone / Quote Request)
-  const [customerName, setCustomerName] = useState(
-    ex?.customer_name ?? ld?.owner_name ?? pf?.customerName ?? "",
-  );
-  const [customerMobile, setCustomerMobile] = useState(
-    ex?.customer_mobile ?? ld?.contact_number ?? pf?.customerMobile ?? "",
-  );
-  const [customerAddress, setCustomerAddress] = useState(
-    ex?.customer_address ?? ld?.permanent_address ?? pf?.customerAddress ?? "",
-  );
-  const [registrationNo, setRegistrationNo] = useState(
-    ex?.registration_no ?? ld?.registration_no ?? pf?.registrationNo ?? "",
-  );
-  const [manufacturerName, setManufacturerName] = useState(
-    ex?.manufacturer_name ?? ld?.manufacturer_name ?? pf?.manufacturerName ?? "",
-  );
-  const [modelName, setModelName] = useState(ex?.model ?? ld?.model ?? pf?.model ?? "");
-  const [variantName, setVariantName] = useState(ex?.variant ?? ld?.variant ?? pf?.variant ?? "");
-  const [fuelType, setFuelType] = useState(
-    ex?.fuel_type ?? ld?.fuel_type ?? pf?.fuelType ?? dropdowns.fuelTypes[0] ?? "PETROL",
-  );
-  const [dueDate, setDueDate] = useState(
-    ex?.due_date ?? ld?.insurance_due_date ?? pf?.dueDate ?? "",
-  );
+  // Customer & Vehicle snapshot from Lead / Quote Request / Quotation
+  const customerName = ex?.customer_name ?? ld?.owner_name ?? pf?.customerName ?? "";
+  const customerMobile = ex?.customer_mobile ?? ld?.contact_number ?? pf?.customerMobile ?? "";
+  const customerAddress = ex?.customer_address ?? ld?.permanent_address ?? pf?.customerAddress ?? "";
+  const registrationNo = ex?.registration_no ?? ld?.registration_no ?? pf?.registrationNo ?? "";
+  const manufacturerName = ex?.manufacturer_name ?? ld?.manufacturer_name ?? pf?.manufacturerName ?? "";
+  const modelName = ex?.model ?? ld?.model ?? pf?.model ?? "";
+  const variantName = ex?.variant ?? ld?.variant ?? pf?.variant ?? "";
+  const fuelType = ex?.fuel_type ?? ld?.fuel_type ?? pf?.fuelType ?? dropdowns.fuelTypes[0] ?? "PETROL";
+  const dueDate = ex?.due_date ?? ld?.insurance_due_date ?? pf?.dueDate ?? "";
 
   // Quotation state
   const [quotationId, setQuotationId] = useState<string | null>(ex?.id ?? null);
@@ -126,9 +111,9 @@ export function QuoteCalculatorClient({
   );
   const [idv, setIdv] = useState(String(ex?.idv ?? ld?.idv ?? pf?.idv ?? 450000));
   const [cngIdv, setCngIdv] = useState(String(ex?.cng_idv ?? ld?.cng_idv ?? 0));
-  const [tariffRate, setTariffRate] = useState(String(ex?.tariff_rate ?? ld?.tariff_rate ?? 3.191));
+  const tariffRate = String(ex?.tariff_rate ?? ld?.tariff_rate ?? 3.191);
   const [ncb, setNcb] = useState(String(ex?.ncb_percent ?? ld?.ncb ?? 20));
-  const [gstPercent, setGstPercent] = useState(String(ex?.gst_percent ?? ld?.gst_percent ?? 18));
+  const gstPercent = String(ex?.gst_percent ?? ld?.gst_percent ?? 18);
 
   const selectedCompany = activeCompanies.find((c) => c.name === companyName) ?? activeCompanies[0];
 
@@ -172,19 +157,24 @@ export function QuoteCalculatorClient({
       ? Number(addonRateOverride) || 0
       : matchedAddonRate || Number(ld?.addon_rate ?? 0);
 
-  // Editable TP, PA & Accessories state
-  const [thirdPartyPremium, setThirdPartyPremium] = useState(String(ld?.third_party_premium ?? 0));
-  const [cngKitTp, setCngKitTp] = useState(String(ld?.cng_kit_tp ?? 0));
+  // TP, PA & Accessories snapshot from Lead / Company
+  const thirdPartyPremium = String(ld?.third_party_premium ?? 0);
+  const cngKitTp = String(ld?.cng_kit_tp ?? 0);
   const [paToOwner, setPaToOwner] = useState(
     String(ld?.pa_to_owner ?? selectedCompany?.pa_to_owner ?? 320),
   );
-  const [addPaToOwner, setAddPaToOwner] = useState(Boolean(ld?.add_pa_to_owner ?? false));
-  const [paToDriver, setPaToDriver] = useState(String(ld?.pa_to_driver ?? 0));
-  const [paToUnnamedPassenger, setPaToUnnamedPassenger] = useState(
-    String(ld?.pa_to_unnamed_passenger_driver ?? 0),
-  );
-  const [electricalAcc, setElectricalAcc] = useState(String(ld?.electrical_acc ?? 0));
-  const [nonElectricalAcc, setNonElectricalAcc] = useState(String(ld?.non_electrical_acc ?? 0));
+  const addPaToOwner = Boolean(ld?.add_pa_to_owner ?? false);
+  const paToDriver = String(ld?.pa_to_driver ?? 0);
+  const paToUnnamedPassenger = String(ld?.pa_to_unnamed_passenger_driver ?? 0);
+  const electricalAcc = String(ld?.electrical_acc ?? 0);
+  const nonElectricalAcc = String(ld?.non_electrical_acc ?? 0);
+
+  const rawDiscountNum = Number(discount);
+  const isDiscountOutOfRange =
+    discount.trim() === "" ||
+    !Number.isFinite(rawDiscountNum) ||
+    rawDiscountNum < discountRange.minDiscount ||
+    rawDiscountNum > discountRange.maxDiscount;
 
   function handleCompanyChange(newCompany: string) {
     setCompanyName(newCompany);
@@ -204,31 +194,6 @@ export function QuoteCalculatorClient({
       setPaToOwner(String(nextCo.pa_to_owner));
     }
   }
-
-  const mfgOptions = useMemo(() => {
-    const set = new Set(dropdowns.manufacturers);
-    if (manufacturerName && !set.has(manufacturerName)) set.add(manufacturerName);
-    return [{ value: "", label: "Select manufacturer" }, ...Array.from(set).sort().map((m) => ({ value: m, label: m }))];
-  }, [dropdowns.manufacturers, manufacturerName]);
-
-  const modelOptions = useMemo(() => {
-    const mfgLow = manufacturerName.trim().toLowerCase();
-    const list = modelVariants.filter((m) => !mfgLow || m.make.toLowerCase() === mfgLow);
-    const set = new Set(list.map((m) => m.model));
-    if (modelName && !set.has(modelName)) set.add(modelName);
-    return [{ value: "", label: "Select model" }, ...Array.from(set).sort().map((m) => ({ value: m, label: m }))];
-  }, [modelVariants, manufacturerName, modelName]);
-
-  const variantOptions = useMemo(() => {
-    const mfgLow = manufacturerName.trim().toLowerCase();
-    const modLow = modelName.trim().toLowerCase();
-    const list = modelVariants.filter(
-      (m) => (!mfgLow || m.make.toLowerCase() === mfgLow) && (!modLow || m.model.toLowerCase() === modLow) && m.variant,
-    );
-    const set = new Set(list.map((m) => m.variant));
-    if (variantName && !set.has(variantName)) set.add(variantName);
-    return [{ value: "", label: "Standard / Unspecified" }, ...Array.from(set).sort().map((v) => ({ value: v, label: v }))];
-  }, [modelVariants, manufacturerName, modelName, variantName]);
 
   const isSaod = policyType.toUpperCase() === "SAOD";
   const fixedBenefit = selectedCompany
@@ -284,9 +249,11 @@ export function QuoteCalculatorClient({
   const [saving, setSaving] = useState(false);
 
   async function handleSaveQuote() {
-    const rawDisc = Number(discount);
-    if (!Number.isFinite(rawDisc) || rawDisc < 0 || rawDisc > 100) {
-      toast("Discount % must be between 0 and 100.", "error");
+    if (isDiscountOutOfRange) {
+      toast(
+        `Discount % must be between ${discountRange.minDiscount}% and ${discountRange.maxDiscount}%.`,
+        "error",
+      );
       return;
     }
     if ((Number(idv) || 0) < 0 || (Number(cngIdv) || 0) < 0) {
@@ -356,6 +323,13 @@ export function QuoteCalculatorClient({
   }
 
   function handleDownloadPdf() {
+    if (isDiscountOutOfRange) {
+      toast(
+        `Discount % must be between ${discountRange.minDiscount}% and ${discountRange.maxDiscount}% to download PDF.`,
+        "error",
+      );
+      return;
+    }
     generateQuotationPdf({
       quoteNumber,
       version,
@@ -426,6 +400,12 @@ export function QuoteCalculatorClient({
             type="button"
             variant="secondary"
             className="h-9 px-3.5 text-xs"
+            disabled={isDiscountOutOfRange}
+            title={
+              isDiscountOutOfRange
+                ? `Discount must be between ${discountRange.minDiscount}% and ${discountRange.maxDiscount}%`
+                : "Download PDF"
+            }
             onClick={handleDownloadPdf}
           >
             <FileDown size={14} />
@@ -508,13 +488,22 @@ export function QuoteCalculatorClient({
                 </span>
                 <input
                   type="number"
-                  min={0}
-                  max={100}
+                  min={discountRange.minDiscount}
+                  max={discountRange.maxDiscount}
                   step="0.5"
                   value={discount}
                   onChange={(e) => setDiscount(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums font-semibold")}
+                  className={cn(
+                    CONTROL,
+                    "h-9 tabular-nums font-semibold",
+                    isDiscountOutOfRange && "border-negative focus:border-negative",
+                  )}
                 />
+                {isDiscountOutOfRange && (
+                  <span className="text-[10px] font-medium text-negative">
+                    Allowed: {discountRange.minDiscount}%–{discountRange.maxDiscount}%
+                  </span>
+                )}
               </label>
 
               <label className="flex flex-col gap-1">
@@ -523,8 +512,9 @@ export function QuoteCalculatorClient({
                   type="number"
                   step="0.001"
                   value={tariffRate}
-                  onChange={(e) => setTariffRate(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
+                  readOnly
+                  disabled
+                  className={cn(CONTROL, "h-9 tabular-nums bg-surface-muted/60 text-ink-muted cursor-not-allowed")}
                 />
               </label>
 
@@ -546,8 +536,9 @@ export function QuoteCalculatorClient({
                   type="number"
                   step="0.01"
                   value={addonRateOverride !== null ? addonRateOverride : String(effectiveAddonRate)}
-                  onChange={(e) => setAddonRateOverride(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
+                  readOnly
+                  disabled
+                  className={cn(CONTROL, "h-9 tabular-nums bg-surface-muted/60 text-ink-muted cursor-not-allowed")}
                 />
               </label>
 
@@ -555,7 +546,7 @@ export function QuoteCalculatorClient({
                 <span className="font-medium text-ink-muted">GST (%)</span>
                 <CustomSelect
                   value={gstPercent}
-                  onChange={setGstPercent}
+                  disabled
                   options={dropdowns.gsts.map((g) => {
                     const clean = g.replace(/%/g, "").trim();
                     return { value: clean, label: g.includes("%") ? g : `${clean}%` };
@@ -569,173 +560,6 @@ export function QuoteCalculatorClient({
                   type="number"
                   value={cngIdv}
                   onChange={(e) => setCngIdv(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* Customer & Vehicle Snapshot Controls */}
-          <div className="space-y-2.5 border-t border-divider pt-3">
-            <p className="font-semibold text-ink-muted">Customer &amp; Vehicle</p>
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Customer Name</span>
-                <input
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className={cn(CONTROL, "h-9")}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Mobile</span>
-                <input
-                  type="text"
-                  value={customerMobile}
-                  onChange={(e) => setCustomerMobile(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Reg. No</span>
-                <input
-                  type="text"
-                  value={registrationNo}
-                  onChange={(e) => setRegistrationNo(e.target.value.toUpperCase())}
-                  className={cn(CONTROL, "h-9 font-mono uppercase")}
-                />
-              </label>
-              <div className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Fuel Type</span>
-                <CustomSelect
-                  value={fuelType}
-                  onChange={setFuelType}
-                  options={dropdowns.fuelTypes.map((f) => ({ value: f, label: f }))}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Manufacturer</span>
-                <CustomSelect
-                  value={manufacturerName}
-                  onChange={(v) => {
-                    setManufacturerName(v);
-                    setModelName("");
-                    setVariantName("");
-                  }}
-                  searchable
-                  options={mfgOptions}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Model</span>
-                <CustomSelect
-                  value={modelName}
-                  onChange={(v) => {
-                    setModelName(v);
-                    setVariantName("");
-                  }}
-                  searchable
-                  options={modelOptions}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Variant</span>
-                <CustomSelect
-                  value={variantName}
-                  onChange={setVariantName}
-                  searchable
-                  options={variantOptions}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Due Date</span>
-                <DatePicker
-                  value={dueDate}
-                  onChange={setDueDate}
-                  placeholder="Select due date"
-                  className="h-9 text-xs"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* TP, PA & Accessories Section */}
-          <div className="space-y-2.5 border-t border-divider pt-3">
-            <p className="font-semibold text-ink-muted">TP, PA &amp; Accessories</p>
-            <div className="grid grid-cols-2 gap-2.5">
-              {!isSaod && (
-                <>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-ink-muted">Third Party (₹)</span>
-                    <input
-                      type="number"
-                      value={thirdPartyPremium}
-                      onChange={(e) => setThirdPartyPremium(e.target.value)}
-                      className={cn(CONTROL, "h-9 tabular-nums")}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-ink-muted">CNG Kit TP (₹)</span>
-                    <input
-                      type="number"
-                      value={cngKitTp}
-                      onChange={(e) => setCngKitTp(e.target.value)}
-                      className={cn(CONTROL, "h-9 tabular-nums")}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-ink-muted">PA to Owner (₹)</span>
-                    <input
-                      type="number"
-                      value={paToOwner}
-                      onChange={(e) => setPaToOwner(e.target.value)}
-                      className={cn(CONTROL, "h-9 tabular-nums")}
-                    />
-                  </label>
-                  <label className="flex items-center gap-2 pt-4">
-                    <input
-                      type="checkbox"
-                      checked={addPaToOwner}
-                      onChange={(e) => setAddPaToOwner(e.target.checked)}
-                    />
-                    <span className="font-medium text-ink">Include PA Owner</span>
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-ink-muted">PA to Driver (₹)</span>
-                    <input
-                      type="number"
-                      value={paToDriver}
-                      onChange={(e) => setPaToDriver(e.target.value)}
-                      className={cn(CONTROL, "h-9 tabular-nums")}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-ink-muted">PA Passenger (₹)</span>
-                    <input
-                      type="number"
-                      value={paToUnnamedPassenger}
-                      onChange={(e) => setPaToUnnamedPassenger(e.target.value)}
-                      className={cn(CONTROL, "h-9 tabular-nums")}
-                    />
-                  </label>
-                </>
-              )}
-              <label className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Electrical Acc (₹)</span>
-                <input
-                  type="number"
-                  value={electricalAcc}
-                  onChange={(e) => setElectricalAcc(e.target.value)}
-                  className={cn(CONTROL, "h-9 tabular-nums")}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Non-Elec Acc (₹)</span>
-                <input
-                  type="number"
-                  value={nonElectricalAcc}
-                  onChange={(e) => setNonElectricalAcc(e.target.value)}
                   className={cn(CONTROL, "h-9 tabular-nums")}
                 />
               </label>

@@ -229,7 +229,7 @@ export function generateQuotationPdf(data: QuotationPdfPayload) {
         ],
         [
           "OFFERED DISCOUNT",
-          { content: `${b.discountPercent}%`, styles: { halign: "center" as const } },
+          "",
           { content: fmt(b.discountAmount), styles: { halign: "center" as const } },
         ],
         [
@@ -296,7 +296,7 @@ export function generateQuotationPdf(data: QuotationPdfPayload) {
         ],
         [
           "OFFERED DISCOUNT",
-          { content: `${b.discountPercent}%`, styles: { halign: "center" as const } },
+          "",
           { content: fmt(b.discountAmount), styles: { halign: "center" as const } },
           "PA TO UNNAMED PASSENGER & DRIVER",
           "",

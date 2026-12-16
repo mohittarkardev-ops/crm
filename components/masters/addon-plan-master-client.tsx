@@ -18,11 +18,13 @@ export function AddonPlanMasterClient({
   initialRows,
   companies,
   availableAddons,
+  availableCoverages,
   canManage,
 }: {
   initialRows: MasterAddonPlanRow[];
   companies: { id: string; name: string }[];
   availableAddons: string[];
+  availableCoverages: string[];
   canManage: boolean;
 }) {
   const router = useRouter();
@@ -41,6 +43,37 @@ export function AddonPlanMasterClient({
   const [description, setDescription] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [addonFilter, setAddonFilter] = useState("");
+
+  const allOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { label: string; group: "Policy Coverage" | "AddOn" }[] = [];
+    for (const c of availableCoverages) {
+      if (!seen.has(c)) {
+        seen.add(c);
+        out.push({ label: c, group: "Policy Coverage" });
+      }
+    }
+    for (const a of availableAddons) {
+      if (!seen.has(a)) {
+        seen.add(a);
+        out.push({ label: a, group: "AddOn" });
+      }
+    }
+    for (const s of selectedAddons) {
+      if (!seen.has(s)) {
+        seen.add(s);
+        out.push({ label: s, group: "AddOn" });
+      }
+    }
+    return out;
+  }, [availableCoverages, availableAddons, selectedAddons]);
+
+  const filteredOptions = useMemo(() => {
+    const q = addonFilter.trim().toLowerCase();
+    if (!q) return allOptions;
+    return allOptions.filter((o) => o.label.toLowerCase().includes(q));
+  }, [allOptions, addonFilter]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -232,7 +265,7 @@ export function AddonPlanMasterClient({
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-card border border-divider bg-surface-strong p-5 shadow-card-hover">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-card border border-divider bg-surface-strong p-5 shadow-card-hover">
             <div className="mb-4 flex items-center justify-between border-b border-divider pb-3">
               <h3 className="text-sm font-semibold text-ink">
                 {editing ? "Edit AddOn plan" : "Add AddOn plan"}
@@ -287,26 +320,64 @@ export function AddonPlanMasterClient({
               </div>
 
               <div className="space-y-1.5">
-                <span className="font-medium text-ink-muted block">Included AddOns</span>
-                <div className="flex flex-wrap gap-1.5 rounded-tile border border-divider bg-surface-muted/30 p-2.5">
-                  {availableAddons.map((addon) => {
-                    const active = selectedAddons.includes(addon);
-                    return (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-ink-muted">
+                    Included Policy Coverages &amp; AddOns ({selectedAddons.length} selected)
+                  </span>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAddons(allOptions.map((o) => o.label))}
+                      className="font-medium text-ink underline hover:text-accent-strong"
+                    >
+                      Select all
+                    </button>
+                    {selectedAddons.length > 0 && (
                       <button
-                        key={addon}
                         type="button"
-                        onClick={() => toggleAddon(addon)}
-                        className={cn(
-                          "rounded-control px-2.5 py-1 text-[11px] font-medium transition-colors border",
-                          active
-                            ? "border-accent-strong bg-accent text-ink"
-                            : "border-divider bg-surface-strong text-ink-muted hover:text-ink",
-                        )}
+                        onClick={() => setSelectedAddons([])}
+                        className="text-ink-muted hover:text-ink"
                       >
-                        {addon}
+                        Clear
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="search"
+                  value={addonFilter}
+                  onChange={(e) => setAddonFilter(e.target.value)}
+                  placeholder="Filter policy coverages or addons…"
+                  className={cn(CONTROL, "h-8 text-[11px]")}
+                />
+                <div className="max-h-44 overflow-y-auto rounded-tile border border-divider bg-surface-muted/30 p-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {filteredOptions.length === 0 ? (
+                      <span className="text-[11px] text-ink-muted">
+                        No matching coverages or addons found in Masters.
+                      </span>
+                    ) : (
+                      filteredOptions.map((item) => {
+                        const active = selectedAddons.includes(item.label);
+                        return (
+                          <button
+                            key={item.label}
+                            type="button"
+                            onClick={() => toggleAddon(item.label)}
+                            title={item.group}
+                            className={cn(
+                              "rounded-control px-2.5 py-1 text-left text-[11px] font-medium transition-colors border",
+                              active
+                                ? "border-accent-strong bg-accent text-ink"
+                                : "border-divider bg-surface-strong text-ink-muted hover:text-ink",
+                            )}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
 

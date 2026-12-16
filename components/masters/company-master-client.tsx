@@ -11,7 +11,17 @@ import { CONTROL } from "@/components/ui/field";
 import { InsurerLogo } from "@/components/ui/insurer-logo";
 import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toaster";
-import { deleteMasterCompany, saveMasterCompany } from "@/lib/actions/masters";
+import {
+  exportMasterSheet,
+  MasterBulkActions,
+  useMasterSelection,
+} from "@/components/masters/master-bulk-tools";
+import {
+  bulkDeleteMasterCompanies,
+  deleteMasterCompany,
+  importMasterCompanies,
+  saveMasterCompany,
+} from "@/lib/actions/masters";
 import { cn } from "@/lib/cn";
 import type { CompanyAddress, MasterCompanyRow } from "@/lib/data/masters";
 
@@ -43,6 +53,7 @@ export function CompanyMasterClient({
   const [addresses, setAddresses] = useState<CompanyAddress[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -125,6 +136,52 @@ export function CompanyMasterClient({
     toast(res.message ?? "Company deleted.");
   }
 
+  const sel = useMasterSelection(filtered, filtered);
+
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    const ids = Array.from(sel.selectedIds);
+    const res = await bulkDeleteMasterCompanies(ids);
+    setBulkDeleting(false);
+    if (!res.ok) {
+      toast(res.error ?? "Failed to delete selected companies.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => !sel.selectedIds.has(r.id)));
+    sel.clearSelection();
+    toast(res.message ?? "Deleted selected companies.");
+    router.refresh();
+  }
+
+  function handleExport() {
+    const source = sel.selectedIds.size > 0 ? filtered.filter((r) => sel.selectedIds.has(r.id)) : filtered;
+    exportMasterSheet(
+      source.map((r) => ({
+        name: r.name,
+        logo_url: r.logo_url ?? "",
+        bg_color: r.bg_color ?? "",
+        text_color: r.text_color ?? "",
+        saod_benefits: r.saod_benefits ?? "",
+        package_benefits: r.package_benefits ?? "",
+        pa_to_owner: r.pa_to_owner ?? "",
+        brochure_url: r.brochure_url ?? "",
+        is_active: r.is_active,
+      })),
+      "master-companies",
+      "Companies",
+    );
+  }
+
+  async function handleImportRows(json: Record<string, unknown>[]) {
+    const res = await importMasterCompanies(json);
+    if (!res.ok) {
+      toast(res.error ?? "Import failed.", "error");
+      return;
+    }
+    toast(res.message ?? "Companies imported.");
+    router.refresh();
+  }
+
   return (
     <div className="space-y-4">
       <Card>
@@ -148,6 +205,19 @@ export function CompanyMasterClient({
                 value={view}
                 onChange={setView}
               />
+              {view === "companies" && (
+                <MasterBulkActions
+                  canManage={canManage}
+                  selectedCount={sel.selectedIds.size}
+                  filteredCount={filtered.length}
+                  onSelectAllFiltered={sel.selectAllFiltered}
+                  onClearSelection={sel.clearSelection}
+                  onBulkDelete={handleBulkDelete}
+                  onExport={handleExport}
+                  onImportRows={handleImportRows}
+                  deleting={bulkDeleting}
+                />
+              )}
               {canManage && (
                 <Button type="button" variant="primary" className="h-9 px-3.5 text-xs" onClick={openNew}>
                   <Plus size={14} />
@@ -179,6 +249,16 @@ export function CompanyMasterClient({
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-divider text-ink-muted">
+                  {canManage && (
+                    <th className="py-2.5 pr-3 w-8">
+                      <input
+                        type="checkbox"
+                        checked={sel.allVisibleSelected}
+                        onChange={sel.toggleVisible}
+                        aria-label="Select all visible companies"
+                      />
+                    </th>
+                  )}
                   <th className="py-2.5 pr-4 font-medium w-10">#</th>
                   <th className="py-2.5 pr-4 font-medium">Company name</th>
                   <th className="py-2.5 pr-4 font-medium">Logo</th>
@@ -193,6 +273,16 @@ export function CompanyMasterClient({
               <tbody className="divide-y divide-divider/60">
                 {filtered.map((row, idx) => (
                   <tr key={row.id} className="hover:bg-surface-muted/40 transition-colors">
+                    {canManage && (
+                      <td className="py-2.5 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={sel.selectedIds.has(row.id)}
+                          onChange={() => sel.toggleOne(row.id)}
+                          aria-label={`Select ${row.name}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-2.5 pr-4 tabular-nums text-ink-faint">{idx + 1}</td>
                     <td className="py-2.5 pr-4 font-semibold text-ink">{row.name}</td>
                     <td className="py-2.5 pr-4">
@@ -267,6 +357,16 @@ export function CompanyMasterClient({
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-divider text-ink-muted">
+                  {canManage && (
+                    <th className="py-2.5 pr-3 w-8">
+                      <input
+                        type="checkbox"
+                        checked={sel.allVisibleSelected}
+                        onChange={sel.toggleVisible}
+                        aria-label="Select all visible companies"
+                      />
+                    </th>
+                  )}
                   <th className="py-2.5 pr-4 font-medium w-10">#</th>
                   <th className="py-2.5 pr-4 font-medium w-64">Company name</th>
                   <th className="py-2.5 pr-4 font-medium">Branch addresses</th>

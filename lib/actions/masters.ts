@@ -649,3 +649,236 @@ export async function importMasterDataRows(
     message: `Imported ${imported} master record${imported === 1 ? "" : "s"}${skipped > 0 ? ` (${skipped} skipped)` : ""}.`,
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* 8. Bulk Delete & Import for Master Tables (City, Company, Mfg, Model)      */
+/* -------------------------------------------------------------------------- */
+
+function pickCol(row: Record<string, unknown>, keys: string[]): string {
+  const entries = Object.entries(row);
+  for (const k of keys) {
+    const target = k.toLowerCase();
+    const hit = entries.find(([col]) => col.trim().toLowerCase() === target);
+    if (hit && hit[1] !== null && hit[1] !== undefined) {
+      const val = String(hit[1]).trim();
+      if (val) return val;
+    }
+  }
+  return "";
+}
+
+function parseBoolFlag(raw: string, defaultVal = true): boolean {
+  if (!raw) return defaultVal;
+  const s = raw.trim().toLowerCase();
+  return s === "true" || s === "1" || s === "yes" || s === "active" || s === "y";
+}
+
+function parseCategoryFlag(raw: string): "2W" | "4W" | "CW" {
+  const s = raw.trim().toUpperCase();
+  if (s === "2W" || s.includes("TWO") || s.includes("BIKE")) return "2W";
+  if (s === "CW" || s === "CV" || s.includes("COMM")) return "CW";
+  return "4W";
+}
+
+async function bulkDeleteFromTable(
+  table: "master_cities" | "master_companies" | "master_manufacturers" | "vehicle_catalog",
+  ids: string[],
+  auditAction: string,
+  path: string,
+): Promise<ActionState> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  const validIds = Array.from(new Set(ids.filter((id) => UUID.test(id))));
+  if (validIds.length === 0) return fail("Select at least one record to delete.");
+
+  const db = await createClient();
+  for (let i = 0; i < validIds.length; i += 200) {
+    const res = await db.from(table).delete().in("id", validIds.slice(i, i + 200));
+    if (res.error) return fail(dbMessage(res.error));
+  }
+  await audit(db, auth.staff.id, auditAction, table, null);
+  revalidatePath(path);
+  return done(`Deleted ${validIds.length} record${validIds.length === 1 ? "" : "s"}.`);
+}
+
+export async function bulkDeleteMasterCities(ids: string[]): Promise<ActionState> {
+  return bulkDeleteFromTable("master_cities", ids, "master_city.bulk_delete", "/masters/city");
+}
+
+export async function bulkDeleteMasterCompanies(ids: string[]): Promise<ActionState> {
+  return bulkDeleteFromTable("master_companies", ids, "master_company.bulk_delete", "/masters/company");
+}
+
+export async function bulkDeleteMasterManufacturers(ids: string[]): Promise<ActionState> {
+  return bulkDeleteFromTable("master_manufacturers", ids, "manufacturer.bulk_delete", "/masters/manufacturer");
+}
+
+export async function bulkDeleteMasterModels(ids: string[]): Promise<ActionState> {
+  return bulkDeleteFromTable("vehicle_catalog", ids, "vehicle_catalog.bulk_delete", "/masters/model-variant");
+}
+
+export async function importMasterCities(
+  rows: Record<string, unknown>[],
+): Promise<ActionState & { imported?: number; skipped?: number }> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  if (!Array.isArray(rows) || rows.length === 0) return fail("No rows found in file.");
+
+  const toInsert: Record<string, unknown>[] = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const name = pickCol(r, ["name", "city", "city name", "city_name"]).toUpperCase();
+    const rto_code = pickCol(r, ["rto_code", "rto code", "rto", "code"]).toUpperCase();
+    const state = pickCol(r, ["state", "state name"]) || "Gujarat";
+    if (!name || !rto_code) {
+      skipped++;
+      continue;
+    }
+    toInsert.push({
+      name,
+      rto_code,
+      state,
+      is_active: parseBoolFlag(pickCol(r, ["is_active", "active", "status"]), true),
+      updated_at: new Date().toISOString(),
+    });
+  }
+  if (toInsert.length === 0) return fail("Every row was missing City Name or RTO Code.");
+
+  const db = await createClient();
+  let imported = 0;
+  for (let i = 0; i < toInsert.length; i += 100) {
+    const slice = toInsert.slice(i, i + 100);
+    const res = await db.from("master_cities").insert(slice);
+    if (res.error) return fail(`Import failed at row ${i + 1}: ${dbMessage(res.error)}`);
+    imported += slice.length;
+  }
+  await audit(db, auth.staff.id, "master_city.import", "master_cities", null);
+  revalidatePath("/masters/city");
+  return { ok: true, imported, skipped, message: `Imported ${imported} cit${imported === 1 ? "y" : "ies"}${skipped ? ` (${skipped} skipped)` : ""}.` };
+}
+
+export async function importMasterCompanies(
+  rows: Record<string, unknown>[],
+): Promise<ActionState & { imported?: number; skipped?: number }> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  if (!Array.isArray(rows) || rows.length === 0) return fail("No rows found in file.");
+
+  const toInsert: Record<string, unknown>[] = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const name = pickCol(r, ["name", "company", "company name", "insurer", "insurer name"]);
+    if (!name) {
+      skipped++;
+      continue;
+    }
+    const saodRaw = pickCol(r, ["saod_benefits", "saod benefits", "saod"]);
+    const pkgRaw = pickCol(r, ["package_benefits", "package benefits", "package"]);
+    const paRaw = pickCol(r, ["pa_to_owner", "pa to owner", "pa"]);
+    toInsert.push({
+      name,
+      logo_url: pickCol(r, ["logo_url", "logo url", "logo"]) || null,
+      bg_color: pickCol(r, ["bg_color", "bg color", "brand color"]) || null,
+      text_color: pickCol(r, ["text_color", "text color"]) || null,
+      saod_benefits: saodRaw ? Number(saodRaw) || 0 : null,
+      package_benefits: pkgRaw ? Number(pkgRaw) || 0 : null,
+      pa_to_owner: paRaw ? Number(paRaw) || 0 : null,
+      brochure_url: pickCol(r, ["brochure_url", "brochure url", "brochure"]) || null,
+      is_active: parseBoolFlag(pickCol(r, ["is_active", "active", "status"]), true),
+      updated_at: new Date().toISOString(),
+    });
+  }
+  if (toInsert.length === 0) return fail("Every row was missing Company Name.");
+
+  const db = await createClient();
+  let imported = 0;
+  for (let i = 0; i < toInsert.length; i += 100) {
+    const slice = toInsert.slice(i, i + 100);
+    const res = await db.from("master_companies").insert(slice);
+    if (res.error) return fail(`Import failed at row ${i + 1}: ${dbMessage(res.error)}`);
+    imported += slice.length;
+  }
+  await audit(db, auth.staff.id, "master_company.import", "master_companies", null);
+  revalidatePath("/masters/company");
+  return { ok: true, imported, skipped, message: `Imported ${imported} compan${imported === 1 ? "y" : "ies"}${skipped ? ` (${skipped} skipped)` : ""}.` };
+}
+
+export async function importMasterManufacturers(
+  rows: Record<string, unknown>[],
+): Promise<ActionState & { imported?: number; skipped?: number }> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  if (!Array.isArray(rows) || rows.length === 0) return fail("No rows found in file.");
+
+  const toInsert: Record<string, unknown>[] = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const name = pickCol(r, ["name", "manufacturer", "manufacturer name", "make"]);
+    if (!name) {
+      skipped++;
+      continue;
+    }
+    toInsert.push({
+      name,
+      category: parseCategoryFlag(pickCol(r, ["category", "type", "segment"])),
+      is_popular: parseBoolFlag(pickCol(r, ["is_popular", "popular"]), false),
+      is_active: parseBoolFlag(pickCol(r, ["is_active", "active", "status"]), true),
+      updated_at: new Date().toISOString(),
+    });
+  }
+  if (toInsert.length === 0) return fail("Every row was missing Manufacturer Name.");
+
+  const db = await createClient();
+  let imported = 0;
+  for (let i = 0; i < toInsert.length; i += 100) {
+    const slice = toInsert.slice(i, i + 100);
+    const res = await db.from("master_manufacturers").insert(slice);
+    if (res.error) return fail(`Import failed at row ${i + 1}: ${dbMessage(res.error)}`);
+    imported += slice.length;
+  }
+  await audit(db, auth.staff.id, "manufacturer.import", "master_manufacturers", null);
+  revalidatePath("/masters/manufacturer");
+  return { ok: true, imported, skipped, message: `Imported ${imported} manufacturer${imported === 1 ? "" : "s"}${skipped ? ` (${skipped} skipped)` : ""}.` };
+}
+
+export async function importMasterModels(
+  rows: Record<string, unknown>[],
+): Promise<ActionState & { imported?: number; skipped?: number }> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  if (!Array.isArray(rows) || rows.length === 0) return fail("No rows found in file.");
+
+  const toInsert: Record<string, unknown>[] = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const make = pickCol(r, ["make", "manufacturer", "manufacturer name"]);
+    const model = pickCol(r, ["model", "model name"]);
+    if (!make || !model) {
+      skipped++;
+      continue;
+    }
+    toInsert.push({
+      category: parseCategoryFlag(pickCol(r, ["category", "type", "segment"])),
+      make,
+      model,
+      variant: pickCol(r, ["variant"]) || "",
+      fuel_type: pickCol(r, ["fuel_type", "fuel type", "fuel"]) || null,
+      body_type: pickCol(r, ["body_type", "body type", "body"]) || null,
+      is_popular: parseBoolFlag(pickCol(r, ["is_popular", "popular"]), false),
+      is_active: parseBoolFlag(pickCol(r, ["is_active", "active", "status"]), true),
+    });
+  }
+  if (toInsert.length === 0) return fail("Every row was missing Manufacturer or Model.");
+
+  const db = await createClient();
+  let imported = 0;
+  for (let i = 0; i < toInsert.length; i += 100) {
+    const slice = toInsert.slice(i, i + 100);
+    const res = await db.from("vehicle_catalog").insert(slice);
+    if (res.error) return fail(`Import failed at row ${i + 1}: ${dbMessage(res.error)}`);
+    imported += slice.length;
+  }
+  await audit(db, auth.staff.id, "vehicle_catalog.import", "vehicle_catalog", null);
+  revalidatePath("/masters/model-variant");
+  return { ok: true, imported, skipped, message: `Imported ${imported} model${imported === 1 ? "" : "s"}${skipped ? ` (${skipped} skipped)` : ""}.` };
+}

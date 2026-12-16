@@ -85,6 +85,22 @@ export async function deleteAddonRateRule(id: string): Promise<ActionState> {
   return done("AddOn rate deleted.");
 }
 
+export async function bulkDeleteAddonRateRules(ids: string[]): Promise<ActionState> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  const validIds = Array.from(new Set(ids.filter((id) => UUID.test(id))));
+  if (validIds.length === 0) return fail("Select at least one rule to delete.");
+
+  const db = await createClient();
+  for (let i = 0; i < validIds.length; i += 200) {
+    const res = await db.from("master_addon_rates").delete().in("id", validIds.slice(i, i + 200));
+    if (res.error) return fail(dbMessage(res.error));
+  }
+  await audit(db, auth.staff.id, "addon_rate.bulk_delete", "master_addon_rates", null);
+  revalidatePath("/masters/addon");
+  return done(`Deleted ${validIds.length} AddOn rate rule${validIds.length === 1 ? "" : "s"}.`);
+}
+
 export async function importAddonRateRules(
   rawRows: Record<string, unknown>[],
 ): Promise<ActionState & { imported?: number }> {
@@ -196,6 +212,22 @@ export async function deleteDiscountRule(id: string): Promise<ActionState> {
   if (res.error) return fail(dbMessage(res.error));
   revalidatePath("/masters/discount");
   return done("Discount rule deleted.");
+}
+
+export async function bulkDeleteDiscountRules(ids: string[]): Promise<ActionState> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  const validIds = Array.from(new Set(ids.filter((id) => UUID.test(id))));
+  if (validIds.length === 0) return fail("Select at least one rule to delete.");
+
+  const db = await createClient();
+  for (let i = 0; i < validIds.length; i += 200) {
+    const res = await db.from("master_discount_rules").delete().in("id", validIds.slice(i, i + 200));
+    if (res.error) return fail(dbMessage(res.error));
+  }
+  await audit(db, auth.staff.id, "discount_rule.bulk_delete", "master_discount_rules", null);
+  revalidatePath("/masters/discount");
+  return done(`Deleted ${validIds.length} discount rule${validIds.length === 1 ? "" : "s"}.`);
 }
 
 export async function importDiscountRules(
