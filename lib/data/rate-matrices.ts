@@ -85,6 +85,13 @@ export async function getDiscountRules(): Promise<{ rows: DiscountRule[]; missin
   }
 }
 
+export type RemarkHistoryEntry = {
+  text: string;
+  created_at: string;
+  staff_name?: string | null;
+  status?: string | null;
+};
+
 export type ExtendedMasterDataRow = MasterDataRow & {
   remark?: string | null;
   segment?: string | null;
@@ -100,6 +107,8 @@ export type ExtendedMasterDataRow = MasterDataRow & {
   tracking_number?: string | null;
   linked_user_id?: string | null;
   linked_policy_id?: string | null;
+  extra_data?: Record<string, unknown> | null;
+  updated_at?: string | null;
 };
 
 export async function getLeadById(id: string): Promise<ExtendedMasterDataRow | null> {

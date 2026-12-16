@@ -16,7 +16,34 @@ import { updateLeadRemark } from "@/lib/actions/rate-matrices";
 import { cn } from "@/lib/cn";
 import { todayIST } from "@/lib/dates";
 import type { MasterCompanyRow, MasterDropdownBundle } from "@/lib/data/masters";
-import type { ExtendedMasterDataRow } from "@/lib/data/rate-matrices";
+import type { ExtendedMasterDataRow, RemarkHistoryEntry } from "@/lib/data/rate-matrices";
+
+function formatRemarkTimestamp(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  }).format(d);
+}
+
+function getRemarkHistory(r: ExtendedMasterDataRow | null): RemarkHistoryEntry[] {
+  if (!r) return [];
+  const raw = r.extra_data && typeof r.extra_data === "object" ? (r.extra_data as Record<string, unknown>).remark_history : null;
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw.filter((item): item is RemarkHistoryEntry => Boolean(item && typeof item === "object" && "text" in item));
+  }
+  if (r.remark && r.remark.trim()) {
+    return [{ text: r.remark.trim(), created_at: r.updated_at || r.created_at }];
+  }
+  return [];
+}
 import { formatDate, formatINR } from "@/lib/format";
 import {
   calculateMotorQuote,
@@ -185,7 +212,7 @@ export function LeadsClient({
   function openRemarkModal(r: ExtendedMasterDataRow) {
     setRemarkRow(r);
     setStatusVal(r.renewal_status || "New");
-    setRemarkVal(r.remark ?? "");
+    setRemarkVal("");
     setIsHot(Boolean(r.is_hot));
     setPrevClaim(r.previous_claim_amount !== null ? String(r.previous_claim_amount) : "0");
     setPrevNcb(r.previous_ncb !== null ? String(r.previous_ncb) : "0");
@@ -217,7 +244,13 @@ export function LeadsClient({
     setRows((prev) =>
       prev.map((item) =>
         item.id === remarkRow.id
-          ? { ...item, renewal_status: statusVal, remark: remarkVal, is_hot: isHot }
+          ? {
+              ...item,
+              renewal_status: statusVal,
+              remark: res.latest_remark ?? item.remark,
+              is_hot: isHot,
+              ...(res.extra_data ? { extra_data: res.extra_data } : {}),
+            }
           : item,
       ),
     );
@@ -530,20 +563,48 @@ export function LeadsClient({
                   <CustomSelect
                     value={statusVal}
                     onChange={setStatusVal}
-                    options={dropdowns.statuses.map((s) => ({ value: s, label: s }))}
+                    options={dropdowns.statuses
+                      .filter((s) => !["converted", "renewed"].includes(s.trim().toLowerCase()))
+                      .map((s) => ({ value: s, label: s }))}
                   />
                 </div>
                 <label className="flex items-center gap-2 pt-5">
                   <input type="checkbox" checked={isHot} onChange={(e) => setIsHot(e.target.checked)} />
                   <span className="font-semibold text-ink">Mark as HOT lead</span>
                 </label>
+                {(() => {
+                  const history = getRemarkHistory(remarkRow);
+                  if (history.length === 0) return null;
+                  return (
+                    <div className="col-span-2 flex flex-col gap-1">
+                      <span className="font-medium text-ink-muted">Saved Remarks (Frozen)</span>
+                      <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-control border border-divider bg-surface-muted/40 p-2.5">
+                        {[...history].reverse().map((entry, idx) => (
+                          <div
+                            key={`${entry.created_at}-${idx}`}
+                            className="rounded-control border border-divider/60 bg-surface px-2.5 py-1.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-muted">
+                              <span className="font-medium tabular-nums">{formatRemarkTimestamp(entry.created_at)}</span>
+                              <div className="flex items-center gap-1.5">
+                                {entry.status && <span className="rounded bg-surface-muted px-1.5 py-0.5">{entry.status}</span>}
+                                {entry.staff_name && <span>by {entry.staff_name}</span>}
+                              </div>
+                            </div>
+                            <p className="mt-1 whitespace-pre-wrap text-xs text-ink">{entry.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <label className="flex flex-col gap-1 col-span-2">
-                  <span className="font-medium text-ink-muted">Call Remark</span>
+                  <span className="font-medium text-ink-muted">New Call Remark</span>
                   <textarea
                     rows={2}
                     value={remarkVal}
                     onChange={(e) => setRemarkVal(e.target.value)}
-                    placeholder="Customer response, callback time…"
+                    placeholder="Add next remark (previous remarks stay frozen with timestamp)…"
                     className={cn(CONTROL, "py-2")}
                   />
                 </label>

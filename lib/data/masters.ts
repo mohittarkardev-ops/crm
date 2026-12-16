@@ -530,6 +530,6 @@ export async function getMasterDropdownBundle(): Promise<MasterDropdownBundle> {
     insuranceTypes: byType("insurance_type").length > 0 ? byType("insurance_type") : ["New", "Renewal", "Rollover", "Used"],
     addonPlans: plansRes.rows.filter((p) => p.is_active).map((p) => p.name),
     discounts: byType("discount").length > 0 ? byType("discount") : ["0%", "10%", "20%", "30%", "40%", "50%", "60%"],
-    statuses: byType("lead_status").length > 0 ? byType("lead_status") : ["New", "Contacted", "Follow Up", "Quote Sent", "Converted", "Renewed", "Lost"],
+    statuses: byType("lead_status").length > 0 ? byType("lead_status") : ["New", "Contacted", "Follow Up", "Quote Sent", "Lost"],
   };
 }

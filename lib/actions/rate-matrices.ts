@@ -328,7 +328,7 @@ export async function updateLeadRemark(payload: {
   alternate_mobile?: string;
   policy_no_and_code?: string;
   payment_link?: string;
-}): Promise<ActionState> {
+}): Promise<ActionState & { extra_data?: Record<string, unknown>; latest_remark?: string | null }> {
   const { staff } = await getStaff();
   if (!staff) return fail(NOT_STAFF);
   if (!can(staff, "masters.manage") && !can(staff, "quotes.update")) return fail(NOT_ALLOWED);
@@ -336,11 +336,59 @@ export async function updateLeadRemark(payload: {
 
   const isConverted = payload.renewal_status.toLowerCase() === "converted";
   const db = await createClient();
+
+  const currentRes = await db
+    .from("master_data")
+    .select("remark, created_at, updated_at, extra_data")
+    .eq("id", payload.id)
+    .maybeSingle();
+  if (currentRes.error) return fail(dbMessage(currentRes.error));
+
+  const currentData = currentRes.data as
+    | { remark?: string | null; created_at?: string | null; updated_at?: string | null; extra_data?: Record<string, unknown> | null }
+    | null;
+  const currentExtra =
+    currentData?.extra_data && typeof currentData.extra_data === "object"
+      ? { ...currentData.extra_data }
+      : {};
+
+  const existingHistory = Array.isArray(currentExtra.remark_history)
+    ? [...(currentExtra.remark_history as { text: string; created_at: string; staff_name?: string | null; status?: string | null }[])]
+    : [];
+
+  // Preserve any legacy remark in frozen history before appending new ones
+  if (existingHistory.length === 0 && currentData?.remark && currentData.remark.trim()) {
+    existingHistory.push({
+      text: currentData.remark.trim(),
+      created_at: currentData.updated_at || currentData.created_at || new Date().toISOString(),
+    });
+  }
+
+  const newRemarkText = payload.remark?.trim() || "";
+  if (newRemarkText) {
+    existingHistory.push({
+      text: newRemarkText,
+      created_at: new Date().toISOString(),
+      staff_name: staff.full_name || null,
+      status: payload.renewal_status,
+    });
+  }
+
+  const latestRemark =
+    newRemarkText ||
+    (existingHistory.length > 0 ? existingHistory[existingHistory.length - 1].text : currentData?.remark?.trim() || null);
+
+  const nextExtra = {
+    ...currentExtra,
+    remark_history: existingHistory,
+  };
+
+  const nowIso = new Date().toISOString();
   const res = await db
     .from("master_data")
     .update({
       renewal_status: payload.renewal_status,
-      remark: payload.remark?.trim() || null,
+      remark: latestRemark,
       is_hot: Boolean(payload.is_hot),
       previous_claim_amount: payload.previous_claim_amount ?? 0,
       previous_ncb: payload.previous_ncb ?? 0,
@@ -349,8 +397,9 @@ export async function updateLeadRemark(payload: {
       alternate_mobile: payload.alternate_mobile?.trim() || null,
       policy_no_and_code: payload.policy_no_and_code?.trim() || null,
       payment_link: payload.payment_link?.trim() || null,
-      ...(isConverted ? { converted_date: new Date().toISOString().slice(0, 10) } : {}),
-      updated_at: new Date().toISOString(),
+      extra_data: nextExtra,
+      ...(isConverted ? { converted_date: nowIso.slice(0, 10) } : {}),
+      updated_at: nowIso,
     })
     .eq("id", payload.id);
 
@@ -359,7 +408,7 @@ export async function updateLeadRemark(payload: {
   revalidatePath("/leads");
   revalidatePath("/allocation");
   revalidatePath("/converted");
-  return done("Lead follow-up updated.");
+  return { ok: true, message: "Lead follow-up updated.", extra_data: nextExtra, latest_remark: latestRemark };
 }
 
 export async function saveLeadQuoteSnapshot(payload: {
