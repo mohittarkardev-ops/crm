@@ -17,13 +17,11 @@ import type { MasterAddonPlanRow } from "@/lib/data/masters";
 export function AddonPlanMasterClient({
   initialRows,
   companies,
-  availableAddons,
   availableCoverages,
   canManage,
 }: {
   initialRows: MasterAddonPlanRow[];
   companies: { id: string; name: string }[];
-  availableAddons: string[];
   availableCoverages: string[];
   canManage: boolean;
 }) {
@@ -47,27 +45,21 @@ export function AddonPlanMasterClient({
 
   const allOptions = useMemo(() => {
     const seen = new Set<string>();
-    const out: { label: string; group: "Policy Coverage" | "AddOn" }[] = [];
+    const out: { label: string; group: "Policy Coverage" }[] = [];
     for (const c of availableCoverages) {
       if (!seen.has(c)) {
         seen.add(c);
         out.push({ label: c, group: "Policy Coverage" });
       }
     }
-    for (const a of availableAddons) {
-      if (!seen.has(a)) {
-        seen.add(a);
-        out.push({ label: a, group: "AddOn" });
-      }
-    }
     for (const s of selectedAddons) {
       if (!seen.has(s)) {
         seen.add(s);
-        out.push({ label: s, group: "AddOn" });
+        out.push({ label: s, group: "Policy Coverage" });
       }
     }
     return out;
-  }, [availableCoverages, availableAddons, selectedAddons]);
+  }, [availableCoverages, selectedAddons]);
 
   const filteredOptions = useMemo(() => {
     const q = addonFilter.trim().toLowerCase();
@@ -322,7 +314,7 @@ export function AddonPlanMasterClient({
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-ink-muted">
-                    Included Policy Coverages &amp; AddOns ({selectedAddons.length} selected)
+                    Included Policy Coverages ({selectedAddons.length} selected)
                   </span>
                   <div className="flex items-center gap-2 text-[11px]">
                     <button
@@ -347,7 +339,7 @@ export function AddonPlanMasterClient({
                   type="search"
                   value={addonFilter}
                   onChange={(e) => setAddonFilter(e.target.value)}
-                  placeholder="Filter policy coverages or addons…"
+                  placeholder="Filter policy coverages…"
                   className={cn(CONTROL, "h-8 text-[11px]")}
                 />
                 <div className="max-h-44 overflow-y-auto rounded-tile border border-divider bg-surface-muted/30 p-2.5">
