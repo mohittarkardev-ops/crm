@@ -316,11 +316,16 @@ export async function bulkAllocateLeads(
   return done(`Allocated ${leadIds.length} lead${leadIds.length === 1 ? "" : "s"} to ${staffName}.`);
 }
 
+function normalizeRemarkText(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export async function updateLeadRemark(payload: {
   id: string;
   renewal_status: string;
   remark?: string;
   is_hot?: boolean;
+  next_followup_at?: string | null;
   previous_claim_amount?: number | null;
   previous_ncb?: number | null;
   previous_year_premium?: number | null;
@@ -334,7 +339,8 @@ export async function updateLeadRemark(payload: {
   if (!can(staff, "masters.manage") && !can(staff, "quotes.update")) return fail(NOT_ALLOWED);
   if (!UUID.test(payload.id)) return fail("Invalid lead ID.");
 
-  const isConverted = payload.renewal_status.toLowerCase() === "converted";
+  const statusLower = payload.renewal_status.trim().toLowerCase();
+  const isLost = statusLower === "lost";
   const db = await createClient();
 
   const currentRes = await db
@@ -353,7 +359,7 @@ export async function updateLeadRemark(payload: {
       : {};
 
   const existingHistory = Array.isArray(currentExtra.remark_history)
-    ? [...(currentExtra.remark_history as { text: string; created_at: string; staff_name?: string | null; status?: string | null }[])]
+    ? [...(currentExtra.remark_history as { text: string; created_at: string; staff_name?: string | null; status?: string | null; next_followup_at?: string | null }[])]
     : [];
 
   // Preserve any legacy remark in frozen history before appending new ones
@@ -366,11 +372,22 @@ export async function updateLeadRemark(payload: {
 
   const newRemarkText = payload.remark?.trim() || "";
   if (newRemarkText) {
+    const normalizedNew = normalizeRemarkText(newRemarkText);
+    const isDuplicate = existingHistory.some((h) => normalizeRemarkText(h.text) === normalizedNew);
+    if (isDuplicate) {
+      return fail("This exact remark was already saved for this lead. Please enter a new update.");
+    }
+  }
+
+  const nextFollowupAt = !isLost && payload.next_followup_at ? payload.next_followup_at : null;
+
+  if (newRemarkText) {
     existingHistory.push({
       text: newRemarkText,
       created_at: new Date().toISOString(),
       staff_name: staff.full_name || null,
       status: payload.renewal_status,
+      next_followup_at: nextFollowupAt,
     });
   }
 
@@ -381,6 +398,7 @@ export async function updateLeadRemark(payload: {
   const nextExtra = {
     ...currentExtra,
     remark_history: existingHistory,
+    next_followup_at: isLost ? null : nextFollowupAt,
   };
 
   const nowIso = new Date().toISOString();
@@ -398,7 +416,6 @@ export async function updateLeadRemark(payload: {
       policy_no_and_code: payload.policy_no_and_code?.trim() || null,
       payment_link: payload.payment_link?.trim() || null,
       extra_data: nextExtra,
-      ...(isConverted ? { converted_date: nowIso.slice(0, 10) } : {}),
       updated_at: nowIso,
     })
     .eq("id", payload.id);

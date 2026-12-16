@@ -44,6 +44,23 @@ function getRemarkHistory(r: ExtendedMasterDataRow | null): RemarkHistoryEntry[]
   }
   return [];
 }
+
+function getStaleRemarkDays(r: ExtendedMasterDataRow): number {
+  if ((r.renewal_status ?? "New").trim().toLowerCase() === "lost") return 0;
+  const history = getRemarkHistory(r);
+  if (history.length === 0) return 0;
+  const latest = history[history.length - 1];
+  const ts = new Date(latest.created_at).getTime();
+  if (Number.isNaN(ts)) return 0;
+  return Math.max(0, Math.floor((Date.now() - ts) / (1000 * 60 * 60 * 24)));
+}
+
+function getNextFollowupAt(r: ExtendedMasterDataRow): string | null {
+  const raw = r.extra_data && typeof r.extra_data === "object" ? (r.extra_data as Record<string, unknown>).next_followup_at : null;
+  return typeof raw === "string" && raw.trim() ? raw : null;
+}
+
+const ALLOWED_LEAD_STATUSES = ["new", "interested", "re follow up", "lost"];
 import { formatDate, formatINR } from "@/lib/format";
 import {
   calculateMotorQuote,
@@ -56,10 +73,11 @@ import {
 const STATUS_TABS = [
   { key: "all", label: "All" },
   { key: "today", label: "Today Due" },
+  { key: "stale4d", label: "Follow-up >4d" },
   { key: "new", label: "New" },
   { key: "hot", label: "Hot" },
-  { key: "positive", label: "Positive" },
-  { key: "quote sent", label: "Quote Sent" },
+  { key: "interested", label: "Interested" },
+  { key: "re follow up", label: "Re Follow Up" },
   { key: "lost", label: "Lost" },
 ];
 
@@ -101,6 +119,9 @@ export function LeadsClient({
   const [prevPremium, setPrevPremium] = useState("");
   const [altMobile, setAltMobile] = useState("");
   const [paymentLink, setPaymentLink] = useState("");
+  const [scheduleFollowup, setScheduleFollowup] = useState(false);
+  const [followupDate, setFollowupDate] = useState("");
+  const [followupTime, setFollowupTime] = useState("11:00");
   const [busy, setBusy] = useState(false);
 
   // Multi-insurer comparison modal state
@@ -110,12 +131,15 @@ export function LeadsClient({
 
   const today = todayIST();
 
+  const stale4dCount = useMemo(() => rows.filter((r) => getStaleRemarkDays(r) > 4).length, [rows]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       if (tab === "today" && r.insurance_due_date !== today) return false;
+      if (tab === "stale4d" && getStaleRemarkDays(r) <= 4) return false;
       if (tab === "hot" && !r.is_hot && (r.renewal_status ?? "").toLowerCase() !== "hot") return false;
-      if (tab !== "all" && tab !== "today" && tab !== "hot") {
+      if (tab !== "all" && tab !== "today" && tab !== "hot" && tab !== "stale4d") {
         if ((r.renewal_status ?? "New").toLowerCase() !== tab) return false;
       }
       if (dueFrom && (!r.insurance_due_date || r.insurance_due_date < dueFrom)) return false;
@@ -218,17 +242,50 @@ export function LeadsClient({
     setPrevPremium(r.previous_year_premium !== null ? String(r.previous_year_premium) : "");
     setAltMobile(r.alternate_mobile ?? "");
     setPaymentLink(r.payment_link ?? "");
+    const existingFollowup = getNextFollowupAt(r);
+    if (existingFollowup && (r.renewal_status || "New").trim().toLowerCase() !== "lost") {
+      setScheduleFollowup(true);
+      setFollowupDate(existingFollowup.slice(0, 10));
+      setFollowupTime(existingFollowup.length >= 16 ? existingFollowup.slice(11, 16) : "11:00");
+    } else {
+      setScheduleFollowup(false);
+      setFollowupDate("");
+      setFollowupTime("11:00");
+    }
   }
 
   async function handleSaveRemark(e: React.FormEvent) {
     e.preventDefault();
     if (!remarkRow) return;
+
+    const trimmedRemark = remarkVal.trim();
+    if (trimmedRemark) {
+      const normalized = trimmedRemark.toLowerCase().replace(/\s+/g, " ");
+      const isDuplicate = getRemarkHistory(remarkRow).some(
+        (h) => h.text.trim().toLowerCase().replace(/\s+/g, " ") === normalized,
+      );
+      if (isDuplicate) {
+        toast("This exact remark was already saved for this lead. Please enter a new update.", "error");
+        return;
+      }
+    }
+
+    const isLost = statusVal.trim().toLowerCase() === "lost";
+    if (!isLost && scheduleFollowup && !followupDate) {
+      toast("Please select a next follow-up date.", "error");
+      return;
+    }
+
+    const nextFollowupAt =
+      !isLost && scheduleFollowup && followupDate ? `${followupDate}T${followupTime || "11:00"}:00+05:30` : null;
+
     setBusy(true);
     const res = await updateLeadRemark({
       id: remarkRow.id,
       renewal_status: statusVal,
       remark: remarkVal,
       is_hot: isHot,
+      next_followup_at: nextFollowupAt,
       previous_claim_amount: prevClaim !== "" ? Number(prevClaim) : 0,
       previous_ncb: prevNcb !== "" ? Number(prevNcb) : 0,
       previous_year_premium: prevPremium !== "" ? Number(prevPremium) : null,
@@ -295,6 +352,11 @@ export function LeadsClient({
               )}
             >
               {t.label}
+              {t.key === "stale4d" && stale4dCount > 0 && (
+                <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  {stale4dCount}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -371,8 +433,18 @@ export function LeadsClient({
                   </td>
                 </tr>
               ) : (
-                paginated.map((r) => (
-                  <tr key={r.id} className="hover:bg-surface-muted/40 transition-colors whitespace-nowrap">
+                paginated.map((r) => {
+                  const staleDays = getStaleRemarkDays(r);
+                  const isStale = staleDays > 4;
+                  const nextFollowup = getNextFollowupAt(r);
+                  return (
+                  <tr
+                    key={r.id}
+                    className={cn(
+                      "transition-colors whitespace-nowrap",
+                      isStale ? "bg-amber-50/70 hover:bg-amber-100/70" : "hover:bg-surface-muted/40",
+                    )}
+                  >
                     <td className="py-2.5 pr-4">
                       <div className="inline-flex items-center gap-1">
                         <button
@@ -427,9 +499,28 @@ export function LeadsClient({
                       {r.idv !== null ? formatINR(r.idv) : "—"}
                     </td>
                     <td className="py-2.5 pr-4 text-ink-muted">{r.allocated_to_user || "Unassigned"}</td>
-                    <td className="py-2.5 pr-4 text-ink-muted max-w-[180px] truncate">{r.remark || "—"}</td>
+                    <td className="py-2.5 pr-4 text-ink-muted max-w-[220px]">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="truncate text-ink">{r.remark || "—"}</span>
+                        {(isStale || nextFollowup) && (
+                          <div className="flex items-center gap-1.5 text-[10px]">
+                            {isStale && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-800">
+                                Follow-up &gt;4d ({staleDays}d ago)
+                              </span>
+                            )}
+                            {nextFollowup && (
+                              <span className="rounded bg-surface-muted px-1.5 py-0.5 text-ink-muted">
+                                Next: {formatRemarkTimestamp(nextFollowup)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -561,9 +652,14 @@ export function LeadsClient({
                   <span className="font-medium text-ink-muted">Status</span>
                   <CustomSelect
                     value={statusVal}
-                    onChange={setStatusVal}
+                    onChange={(v) => {
+                      setStatusVal(v);
+                      if (v.trim().toLowerCase() === "lost") {
+                        setScheduleFollowup(false);
+                      }
+                    }}
                     options={dropdowns.statuses
-                      .filter((s) => !["converted", "renewed"].includes(s.trim().toLowerCase()))
+                      .filter((s) => ALLOWED_LEAD_STATUSES.includes(s.trim().toLowerCase()))
                       .map((s) => ({ value: s, label: s }))}
                   />
                 </div>
@@ -591,6 +687,11 @@ export function LeadsClient({
                               </div>
                             </div>
                             <p className="mt-1 whitespace-pre-wrap text-xs text-ink">{entry.text}</p>
+                            {entry.next_followup_at && (
+                              <p className="mt-0.5 text-[10px] font-medium text-ink-muted">
+                                Next follow-up: {formatRemarkTimestamp(entry.next_followup_at)}
+                              </p>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -607,6 +708,35 @@ export function LeadsClient({
                     className={cn(CONTROL, "py-2")}
                   />
                 </label>
+                {statusVal.trim().toLowerCase() !== "lost" && (
+                  <div className="col-span-2 space-y-2 rounded-control border border-divider/70 bg-surface-muted/30 p-2.5">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={scheduleFollowup}
+                        onChange={(e) => setScheduleFollowup(e.target.checked)}
+                      />
+                      <span className="font-semibold text-ink">Schedule next follow-up (Date &amp; Time)</span>
+                    </label>
+                    {scheduleFollowup && (
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <div className="flex flex-col gap-1">
+                          <span className="font-medium text-ink-muted">Next Follow-up Date *</span>
+                          <DatePicker value={followupDate} onChange={setFollowupDate} placeholder="Select date" />
+                        </div>
+                        <label className="flex flex-col gap-1">
+                          <span className="font-medium text-ink-muted">Next Follow-up Time</span>
+                          <input
+                            type="time"
+                            value={followupTime}
+                            onChange={(e) => setFollowupTime(e.target.value)}
+                            className={cn(CONTROL, "h-9 tabular-nums")}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {(remarkRow.insurance_type ?? "").trim().toLowerCase() === "renewal" && (
                   <>
                     <label className="flex flex-col gap-1">

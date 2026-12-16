@@ -90,6 +90,7 @@ export type RemarkHistoryEntry = {
   created_at: string;
   staff_name?: string | null;
   status?: string | null;
+  next_followup_at?: string | null;
 };
 
 export type ExtendedMasterDataRow = MasterDataRow & {
