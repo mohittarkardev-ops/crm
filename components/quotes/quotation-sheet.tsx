@@ -228,7 +228,7 @@ export function QuotationSheet(props: QuotationSheetProps) {
 
             <tr className="border-b border-black">
               <td className="border-r border-black px-2.5 py-1.5 font-semibold uppercase">CNG KIT</td>
-              <td className="border-r border-black bg-neutral-100 px-2 py-1.5 text-center text-neutral-500">
+              <td className="border-r border-black px-2 py-1.5 text-center">
                 {b.cngIdv}
               </td>
               <td className="border-r-2 border-black px-2.5 py-1.5 text-center font-semibold">

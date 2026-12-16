@@ -165,7 +165,7 @@ export function generateQuotationPdf(data: QuotationPdfPayload) {
     },
     columnStyles: {
       0: { cellWidth: contentWidth * 0.22, fontStyle: "bold" },
-      1: { cellWidth: contentWidth * 0.42, halign: "center", fontStyle: "bold" },
+      1: { cellWidth: contentWidth * 0.42, halign: "center" },
       2: { cellWidth: contentWidth * 0.14, fontStyle: "bold" },
       3: { cellWidth: contentWidth * 0.22, halign: "center" },
     },
@@ -219,7 +219,7 @@ export function generateQuotationPdf(data: QuotationPdfPayload) {
         ],
         [
           "CNG KIT",
-          { content: String(b.cngIdv), styles: { halign: "center" as const, fillColor: [241, 241, 241] as [number, number, number] } },
+          { content: String(b.cngIdv), styles: { halign: "center" as const } },
           { content: fmt(b.cngKitOd), styles: { halign: "center" as const } },
         ],
         [

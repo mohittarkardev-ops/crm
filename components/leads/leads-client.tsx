@@ -547,54 +547,58 @@ export function LeadsClient({
                     className={cn(CONTROL, "py-2")}
                   />
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Previous Year Premium (₹)</span>
-                  <input
-                    type="number"
-                    value={prevPremium}
-                    onChange={(e) => setPrevPremium(e.target.value)}
-                    className={cn(CONTROL, "h-9 tabular-nums")}
-                  />
-                </label>
-                <div className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Previous NCB (%)</span>
-                  <CustomSelect
-                    value={prevNcb}
-                    onChange={setPrevNcb}
-                    options={dropdowns.ncbs.map((n) => {
-                      const clean = n.replace(/%/g, "").trim();
-                      return { value: clean, label: n.includes("%") ? n : `${clean}%` };
-                    })}
-                  />
-                </div>
-                <label className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Previous Claim Amount (₹)</span>
-                  <input
-                    type="number"
-                    value={prevClaim}
-                    onChange={(e) => setPrevClaim(e.target.value)}
-                    className={cn(CONTROL, "h-9 tabular-nums")}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Alternate Mobile</span>
-                  <input
-                    type="text"
-                    value={altMobile}
-                    onChange={(e) => setAltMobile(e.target.value)}
-                    className={cn(CONTROL, "h-9 tabular-nums")}
-                  />
-                </label>
-                <label className="flex flex-col gap-1 col-span-2">
-                  <span className="font-medium text-ink-muted">Payment Link</span>
-                  <input
-                    type="url"
-                    value={paymentLink}
-                    onChange={(e) => setPaymentLink(e.target.value)}
-                    placeholder="https://…"
-                    className={cn(CONTROL, "h-9")}
-                  />
-                </label>
+                {(remarkRow.insurance_type ?? "").trim().toLowerCase() === "renewal" && (
+                  <>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium text-ink-muted">Previous Year Premium (₹)</span>
+                      <input
+                        type="number"
+                        value={prevPremium}
+                        onChange={(e) => setPrevPremium(e.target.value)}
+                        className={cn(CONTROL, "h-9 tabular-nums")}
+                      />
+                    </label>
+                    <div className="flex flex-col gap-1">
+                      <span className="font-medium text-ink-muted">Previous NCB (%)</span>
+                      <CustomSelect
+                        value={prevNcb}
+                        onChange={setPrevNcb}
+                        options={dropdowns.ncbs.map((n) => {
+                          const clean = n.replace(/%/g, "").trim();
+                          return { value: clean, label: n.includes("%") ? n : `${clean}%` };
+                        })}
+                      />
+                    </div>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium text-ink-muted">Previous Claim Amount (₹)</span>
+                      <input
+                        type="number"
+                        value={prevClaim}
+                        onChange={(e) => setPrevClaim(e.target.value)}
+                        className={cn(CONTROL, "h-9 tabular-nums")}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-medium text-ink-muted">Alternate Mobile</span>
+                      <input
+                        type="text"
+                        value={altMobile}
+                        onChange={(e) => setAltMobile(e.target.value)}
+                        className={cn(CONTROL, "h-9 tabular-nums")}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 col-span-2">
+                      <span className="font-medium text-ink-muted">Payment Link</span>
+                      <input
+                        type="url"
+                        value={paymentLink}
+                        onChange={(e) => setPaymentLink(e.target.value)}
+                        placeholder="https://…"
+                        className={cn(CONTROL, "h-9")}
+                      />
+                    </label>
+                  </>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 border-t border-divider pt-3">
