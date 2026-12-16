@@ -362,6 +362,143 @@ export async function updateLeadRemark(payload: {
   return done("Lead follow-up updated.");
 }
 
+const KYC_MIME_TYPES = ["image/jpeg", "application/pdf"];
+const KYC_MAX_BYTES = 10 * 1024 * 1024;
+const PAYMENT_MODES = ["Cash", "Cheque", "Online"] as const;
+
+export async function saveLeadFollowupWithKyc(
+  formData: FormData,
+): Promise<ActionState & { extra_data?: Record<string, unknown> }> {
+  const { staff } = await getStaff();
+  if (!staff) return fail(NOT_STAFF);
+  if (!can(staff, "masters.manage") && !can(staff, "quotes.update")) return fail(NOT_ALLOWED);
+
+  const id = String(formData.get("id") ?? "").trim();
+  if (!UUID.test(id)) return fail("Invalid lead ID.");
+
+  const renewalStatus = String(formData.get("renewal_status") ?? "New").trim() || "New";
+  const remark = String(formData.get("remark") ?? "").trim() || null;
+  const isHot = String(formData.get("is_hot") ?? "false") === "true";
+  const isConverted = renewalStatus.toLowerCase() === "converted";
+
+  const paymentMode = String(formData.get("payment_mode") ?? "").trim();
+  const paymentDate = String(formData.get("payment_date") ?? "").trim();
+
+  if (isConverted) {
+    if (!PAYMENT_MODES.includes(paymentMode as (typeof PAYMENT_MODES)[number])) {
+      return fail("Select mode of payment (Cash, Cheque, or Online).");
+    }
+    if (!paymentDate) {
+      return fail("Select date of payment.");
+    }
+  }
+
+  const db = await createClient();
+  const currentRes = await db
+    .from("master_data")
+    .select("id, registration_no, converted_date, extra_data")
+    .eq("id", id)
+    .maybeSingle();
+  if (currentRes.error || !currentRes.data) return fail("Lead could not be found.");
+
+  const currentExtra =
+    currentRes.data.extra_data && typeof currentRes.data.extra_data === "object"
+      ? { ...(currentRes.data.extra_data as Record<string, unknown>) }
+      : {};
+
+  if (isConverted) {
+    currentExtra.payment_mode = paymentMode;
+    currentExtra.payment_date = paymentDate;
+
+    const kycEntry = formData.get("kyc_document");
+    if (kycEntry instanceof File && kycEntry.size > 0) {
+      const lowerName = kycEntry.name.toLowerCase();
+      const validExt = lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") || lowerName.endsWith(".pdf");
+      if (!KYC_MIME_TYPES.includes(kycEntry.type) && !validExt) {
+        return fail("KYC document must be a JPG or PDF file.");
+      }
+      if (kycEntry.size > KYC_MAX_BYTES) {
+        return fail("KYC document must be 10 MB or smaller.");
+      }
+
+      const cleanReg =
+        String(currentRes.data.registration_no ?? id)
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]+/g, "") || id;
+      const safeName = kycEntry.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "kyc-document";
+      const storagePath = `kyc/${cleanReg}/${Date.now()}-${safeName}`;
+      const contentType = kycEntry.type || (lowerName.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+
+      const upload = await db.storage.from("DOCUMENTS").upload(storagePath, kycEntry, {
+        contentType,
+        upsert: false,
+      });
+      if (upload.error) return fail(`KYC upload failed: ${upload.error.message}`);
+
+      currentExtra.kyc_document_path = storagePath;
+      currentExtra.kyc_document_name = kycEntry.name.slice(0, 160);
+      currentExtra.kyc_registration_no = cleanReg;
+      currentExtra.kyc_uploaded_at = new Date().toISOString();
+    }
+  }
+
+  const prevClaim = numOrNull(formData.get("previous_claim_amount")) ?? 0;
+  const prevNcb = numOrNull(formData.get("previous_ncb")) ?? 0;
+  const prevPremium = numOrNull(formData.get("previous_year_premium"));
+  const altMobile = String(formData.get("alternate_mobile") ?? "").trim() || null;
+  const paymentLink = String(formData.get("payment_link") ?? "").trim() || null;
+
+  const res = await db
+    .from("master_data")
+    .update({
+      renewal_status: renewalStatus,
+      remark,
+      is_hot: isHot,
+      previous_claim_amount: prevClaim,
+      previous_ncb: prevNcb,
+      previous_year_premium: prevPremium,
+      alternate_mobile: altMobile,
+      payment_link: paymentLink,
+      extra_data: currentExtra,
+      ...(isConverted
+        ? {
+            converted_date: currentRes.data.converted_date || new Date().toISOString().slice(0, 10),
+            cheque_received_date: paymentDate || null,
+          }
+        : {}),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
+
+  if (res.error) return fail(dbMessage(res.error));
+  await audit(db, staff.id, "lead.remark_update", "master_data", id);
+  revalidatePath("/leads");
+  revalidatePath("/allocation");
+  revalidatePath("/converted");
+  return { ok: true, message: isConverted ? "Lead marked Converted and payment/KYC saved." : "Lead follow-up updated.", extra_data: currentExtra };
+}
+
+export async function getLeadKycUrl(id: string): Promise<{ ok: boolean; url?: string; error?: string }> {
+  const { staff } = await getStaff();
+  if (!staff) return { ok: false, error: NOT_STAFF };
+  if (!UUID.test(id)) return { ok: false, error: "Invalid lead ID." };
+
+  const db = await createClient();
+  const res = await db.from("master_data").select("extra_data").eq("id", id).maybeSingle();
+  if (res.error || !res.data) return { ok: false, error: "Lead not found." };
+
+  const extra = res.data.extra_data as Record<string, unknown> | null;
+  const path = typeof extra?.kyc_document_path === "string" ? extra.kyc_document_path : "";
+  if (!path) return { ok: false, error: "No KYC document uploaded for this registration number." };
+
+  const signed = await db.storage.from("DOCUMENTS").createSignedUrl(path, 300);
+  if (signed.error || !signed.data?.signedUrl) {
+    return { ok: false, error: signed.error?.message || "Could not open KYC document." };
+  }
+  return { ok: true, url: signed.data.signedUrl };
+}
+
 export async function saveLeadQuoteSnapshot(payload: {
   id: string;
   quoted_company: string;
