@@ -45,6 +45,7 @@ export function CityMasterClient({
   const [name, setName] = useState("");
   const [rtoCode, setRtoCode] = useState("");
   const [stateName, setStateName] = useState("Gujarat");
+  const [zone, setZone] = useState<"A" | "B">("B");
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -74,6 +75,7 @@ export function CityMasterClient({
         name: r.name,
         rto_code: r.rto_code,
         state: r.state,
+        zone: r.zone,
         is_active: r.is_active,
       })),
       "all-india-rto-cities",
@@ -111,6 +113,7 @@ export function CityMasterClient({
     setName("");
     setRtoCode("");
     setStateName("Gujarat");
+    setZone("B");
     setIsActive(true);
     setModalOpen(true);
   }
@@ -120,6 +123,7 @@ export function CityMasterClient({
     setName(row.name);
     setRtoCode(row.rto_code);
     setStateName(row.state);
+    setZone(row.zone === "A" ? "A" : "B");
     setIsActive(row.is_active);
     setModalOpen(true);
   }
@@ -136,6 +140,7 @@ export function CityMasterClient({
       name: name.trim(),
       rto_code: rtoCode.trim(),
       state: stateName.trim() || "Gujarat",
+      zone,
       is_active: isActive,
     });
     setBusy(false);
@@ -183,8 +188,8 @@ export function CityMasterClient({
                 onImportRows={handleImportRows}
                 sampleFilename="cities-rto-sample"
                 sampleRows={[
-                  { City: "RAJKOT", "RTO Code": "GJ03", State: "Gujarat", Active: "Yes" },
-                  { City: "AHMEDABAD", "RTO Code": "GJ01", State: "Gujarat", Active: "Yes" },
+                  { City: "RAJKOT", "RTO Code": "GJ03", State: "Gujarat", Zone: "B", Active: "Yes" },
+                  { City: "AHMEDABAD", "RTO Code": "GJ01", State: "Gujarat", Zone: "A", Active: "Yes" },
                 ]}
                 deleting={bulkDeleting}
               />
@@ -256,6 +261,7 @@ export function CityMasterClient({
                 <th className="py-2.5 pr-4 font-medium">City</th>
                 <th className="py-2.5 pr-4 font-medium">Code</th>
                 <th className="py-2.5 pr-4 font-medium">State</th>
+                <th className="py-2.5 pr-4 font-medium">Zone</th>
                 <th className="py-2.5 pr-4 font-medium">Status</th>
                 {canManage && <th className="py-2.5 text-right font-medium">Actions</th>}
               </tr>
@@ -263,7 +269,7 @@ export function CityMasterClient({
             <tbody className="divide-y divide-divider/60">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-ink-muted">
+                  <td colSpan={canManage ? 8 : 6} className="py-8 text-center text-ink-muted">
                     No cities match your filter.
                   </td>
                 </tr>
@@ -284,6 +290,9 @@ export function CityMasterClient({
                     <td className="py-2.5 pr-4 font-semibold text-ink">{row.name}</td>
                     <td className="py-2.5 pr-4 font-mono font-semibold text-ink">{row.rto_code}</td>
                     <td className="py-2.5 pr-4 text-ink-muted">{row.state}</td>
+                    <td className="py-2.5 pr-4">
+                      <Chip tone={row.zone === "A" ? "accent" : "neutral"}>Zone {row.zone}</Chip>
+                    </td>
                     <td className="py-2.5 pr-4">
                       <Chip tone={row.is_active ? "positive" : "neutral"}>
                         {row.is_active ? "Active" : "Inactive"}
@@ -369,6 +378,18 @@ export function CityMasterClient({
                     className={cn(CONTROL, "h-9")}
                   />
                 </label>
+
+                <div className="flex flex-col gap-1 col-span-2">
+                  <span className="font-medium text-ink-muted">IRDA Tariff Zone *</span>
+                  <CustomSelect
+                    value={zone}
+                    onChange={(v) => setZone(v === "A" ? "A" : "B")}
+                    options={[
+                      { value: "A", label: "Zone A (Metro Cities: Ahmedabad, Mumbai, Delhi, etc.)" },
+                      { value: "B", label: "Zone B (Rest of India)" },
+                    ]}
+                  />
+                </div>
               </div>
 
               <label className="flex items-center gap-2 pt-1">

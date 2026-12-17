@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { pagedRows } from "@/lib/data/helpers";
+import { inferCityZone, type MasterIdvEntry } from "@/lib/quote-calculator";
 import { EMBEDDED_VEHICLE_CATALOG } from "@/lib/vehicle-catalog";
 
 export type MasterLookupType =
@@ -123,8 +124,11 @@ export type MasterCityRow = {
   name: string;
   rto_code: string;
   state: string;
+  zone: "A" | "B";
   is_active: boolean;
 };
+
+export type MasterIdvRow = MasterIdvEntry;
 
 export type CompanyAddress = {
   city: string;
@@ -271,19 +275,52 @@ export async function getMasterLookups(
 
 export async function getMasterCities(): Promise<{ rows: MasterCityRow[]; missingTable: boolean }> {
   const db = await createClient();
-  const { data, error } = await db
+  const ext = await db
     .from("master_cities")
-    .select("id, name, rto_code, state, is_active")
+    .select("id, name, rto_code, state, zone, is_active")
     .order("name", { ascending: true });
+
+  const { data, error } =
+    ext.error && /zone|column/i.test(ext.error.message || "")
+      ? await db.from("master_cities").select("id, name, rto_code, state, is_active").order("name", { ascending: true })
+      : ext;
+
   if (isMissingTable(error)) return { rows: [], missingTable: true };
   if (error) throw new Error(`Master cities: ${error.message}`);
 
   return {
+    rows: (data ?? []).map((r) => {
+      const row = r as { id: string; name: string; rto_code: string; state?: string | null; zone?: string | null; is_active: boolean };
+      return {
+        id: row.id,
+        name: row.name,
+        rto_code: row.rto_code,
+        state: row.state ?? "Gujarat",
+        zone: inferCityZone(row.name, row.zone),
+        is_active: Boolean(row.is_active),
+      };
+    }),
+    missingTable: false,
+  };
+}
+
+export async function getMasterIdvs(): Promise<{ rows: MasterIdvRow[]; missingTable: boolean }> {
+  const db = await createClient();
+  const { data, error } = await db
+    .from("master_idvs")
+    .select("id, make, model_variant, first_year_idv, cubic_capacity, is_active")
+    .order("make", { ascending: true })
+    .order("model_variant", { ascending: true });
+  if (isMissingTable(error)) return { rows: [], missingTable: true };
+  if (error) throw new Error(`IDV Master: ${error.message}`);
+
+  return {
     rows: (data ?? []).map((r) => ({
       id: r.id as string,
-      name: r.name as string,
-      rto_code: r.rto_code as string,
-      state: (r.state as string) ?? "Gujarat",
+      make: r.make as string,
+      model_variant: r.model_variant as string,
+      first_year_idv: Number(r.first_year_idv ?? 0),
+      cubic_capacity: r.cubic_capacity === null || r.cubic_capacity === undefined ? null : Number(r.cubic_capacity),
       is_active: Boolean(r.is_active),
     })),
     missingTable: false,
@@ -478,9 +515,10 @@ export async function getMasterDataRows(): Promise<{ rows: MasterDataRow[]; miss
 
 export type MasterDropdownBundle = {
   fuelTypes: string[];
-  cities: { name: string; rtoCode: string }[];
+  cities: { name: string; rtoCode: string; zone: "A" | "B" }[];
   companies: string[];
   manufacturers: string[];
+  models: { make: string; model: string; variant: string; cubic_capacity: number | null }[];
   ncbs: string[];
   gsts: string[];
   policyTypes: string[];
@@ -488,34 +526,47 @@ export type MasterDropdownBundle = {
   addonPlans: string[];
   discounts: string[];
   statuses: string[];
+  idvs: MasterIdvRow[];
 };
 
 /**
- * Fetches all active Master dropdown options for use across Policy forms, Master Data forms, and Claims.
+ * Fetches all active Master dropdown options for use across Policy forms, Master Data forms, Rate Matrices, and Claims.
  */
 export async function getMasterDropdownBundle(): Promise<MasterDropdownBundle> {
-  const [lookupsRes, citiesRes, companiesRes, mfgRes, plansRes] = await Promise.all([
+  const [lookupsRes, citiesRes, companiesRes, mfgRes, modelsRes, plansRes, idvsRes] = await Promise.all([
     getMasterLookups(),
     getMasterCities(),
     getMasterCompanies(),
     getMasterManufacturers(),
+    getMasterModelsVariants(),
     getMasterAddonPlans(),
+    getMasterIdvs(),
   ]);
 
   const activeLookups = lookupsRes.rows.filter((r) => r.is_active);
   const byType = (t: MasterLookupType) => activeLookups.filter((r) => r.master_type === t).map((r) => r.name);
 
-  const dbCities = citiesRes.rows.filter((c) => c.is_active).map((c) => ({ name: c.name, rtoCode: c.rto_code }));
+  const dbCities = citiesRes.rows
+    .filter((c) => c.is_active)
+    .map((c) => ({ name: c.name, rtoCode: c.rto_code, zone: c.zone }));
   const dbMfgs = Array.from(new Set(mfgRes.rows.filter((m) => m.is_active).map((m) => m.name)));
+  const dbModels = modelsRes.rows
+    .filter((m) => m.is_active)
+    .map((m) => ({
+      make: m.make,
+      model: m.model,
+      variant: m.variant,
+      cubic_capacity: m.cubic_capacity,
+    }));
 
-  const fallbackCities = [
-    { name: "AHMEDABAD", rtoCode: "GJ01" },
-    { name: "MAHESANA", rtoCode: "GJ02" },
-    { name: "RAJKOT", rtoCode: "GJ03" },
-    { name: "SURAT", rtoCode: "GJ05" },
-    { name: "VADODARA", rtoCode: "GJ06" },
-    { name: "VALSAD", rtoCode: "GJ15" },
-    { name: "GANDHINAGAR", rtoCode: "GJ18" },
+  const fallbackCities: { name: string; rtoCode: string; zone: "A" | "B" }[] = [
+    { name: "AHMEDABAD", rtoCode: "GJ01", zone: "A" },
+    { name: "MAHESANA", rtoCode: "GJ02", zone: "B" },
+    { name: "RAJKOT", rtoCode: "GJ03", zone: "B" },
+    { name: "SURAT", rtoCode: "GJ05", zone: "B" },
+    { name: "VADODARA", rtoCode: "GJ06", zone: "B" },
+    { name: "VALSAD", rtoCode: "GJ15", zone: "B" },
+    { name: "GANDHINAGAR", rtoCode: "GJ18", zone: "B" },
   ];
   const fallbackMfgs = Array.from(new Set(EMBEDDED_VEHICLE_CATALOG.map((e) => e.make))).sort();
 
@@ -524,6 +575,7 @@ export async function getMasterDropdownBundle(): Promise<MasterDropdownBundle> {
     cities: dbCities.length > 0 ? dbCities : fallbackCities,
     companies: companiesRes.rows.filter((c) => c.is_active).map((c) => c.name),
     manufacturers: dbMfgs.length > 0 ? dbMfgs : fallbackMfgs,
+    models: dbModels,
     ncbs: byType("ncb").length > 0 ? byType("ncb") : ["0%", "20%", "25%", "35%", "45%", "50%"],
     gsts: byType("gst").length > 0 ? byType("gst") : ["0%", "5%", "12%", "18%", "28%"],
     policyTypes: byType("motor_policy_type").length > 0 ? byType("motor_policy_type") : ["SAOD", "Package", "Third Party (TP)"],
@@ -531,5 +583,6 @@ export async function getMasterDropdownBundle(): Promise<MasterDropdownBundle> {
     addonPlans: plansRes.rows.filter((p) => p.is_active).map((p) => p.name),
     discounts: byType("discount").length > 0 ? byType("discount") : ["0%", "10%", "20%", "30%", "40%", "50%", "60%"],
     statuses: byType("lead_status").length > 0 ? byType("lead_status") : ["New", "Interested", "Re Follow Up", "Lost"],
+    idvs: idvsRes.rows.filter((i) => i.is_active),
   };
 }

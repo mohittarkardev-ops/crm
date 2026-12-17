@@ -22,9 +22,12 @@ import type { ExtendedMasterDataRow } from "@/lib/data/rate-matrices";
 import { formatDate, formatINR } from "@/lib/format";
 import { generateQuotationPdf } from "@/lib/pdf/quotation-pdf";
 import {
+  calculateIrdaTariffRate,
   calculateMotorQuote,
+  inferCityZone,
   matchAddonRate,
   matchDiscountRange,
+  matchMasterIdv,
   type AddonRateRule,
   type DiscountRule,
 } from "@/lib/quote-calculator";
@@ -99,6 +102,58 @@ export function QuoteCalculatorClient({
   const fuelType = ex?.fuel_type ?? ld?.fuel_type ?? pf?.fuelType ?? dropdowns.fuelTypes[0] ?? "PETROL";
   const dueDate = ex?.due_date ?? ld?.insurance_due_date ?? pf?.dueDate ?? "";
 
+  const matchedCatalog = useMemo(
+    () =>
+      modelVariants.find(
+        (m) =>
+          m.make.toLowerCase() === manufacturerName.trim().toLowerCase() &&
+          m.model.toLowerCase() === modelName.trim().toLowerCase() &&
+          (!variantName || m.variant.toLowerCase() === variantName.trim().toLowerCase()),
+      ) ??
+      modelVariants.find(
+        (m) =>
+          m.make.toLowerCase() === manufacturerName.trim().toLowerCase() &&
+          m.model.toLowerCase() === modelName.trim().toLowerCase(),
+      ) ??
+      null,
+    [modelVariants, manufacturerName, modelName, variantName],
+  );
+
+  const matchedIdvEntry = useMemo(
+    () =>
+      matchMasterIdv(dropdowns.idvs ?? [], {
+        make: manufacturerName,
+        model: modelName,
+        variant: variantName,
+      }),
+    [dropdowns.idvs, manufacturerName, modelName, variantName],
+  );
+
+  const defaultCityObj = useMemo(
+    () =>
+      (dropdowns.cities ?? []).find(
+        (c) => c.name.toUpperCase() === (ld?.city ?? "").trim().toUpperCase(),
+      ) ?? null,
+    [dropdowns.cities, ld?.city],
+  );
+
+  const [tariffZone, setTariffZone] = useState<"A" | "B">(
+    inferCityZone(ld?.city, defaultCityObj?.zone),
+  );
+  const [cubicCapacity, setCubicCapacity] = useState<string>(
+    String(ld?.cubic_capacity ?? matchedIdvEntry?.cubic_capacity ?? matchedCatalog?.cubic_capacity ?? 1197),
+  );
+  const [vehicleAge, setVehicleAge] = useState<string>(() => {
+    if (ld?.vehicle_age !== null && ld?.vehicle_age !== undefined) return String(ld.vehicle_age);
+    if (ld?.date_of_registration) {
+      const yr = new Date(ld.date_of_registration).getFullYear();
+      if (Number.isFinite(yr) && yr > 1980) {
+        return String(Math.max(0, new Date().getFullYear() - yr));
+      }
+    }
+    return "1";
+  });
+
   // Quotation state
   const [quotationId, setQuotationId] = useState<string | null>(ex?.id ?? null);
   const [quoteNumber, setQuoteNumber] = useState<string>(ex?.quote_number ?? "DRAFT");
@@ -109,9 +164,16 @@ export function QuoteCalculatorClient({
   const [addonPlan, setAddonPlan] = useState(
     ex?.addon_plan ?? ld?.addon_plan ?? dropdowns.addonPlans[0] ?? "ZCE",
   );
-  const [idv, setIdv] = useState(String(ex?.idv ?? ld?.idv ?? pf?.idv ?? 450000));
+  const [idv, setIdv] = useState(
+    String(ex?.idv ?? ld?.idv ?? pf?.idv ?? matchedIdvEntry?.first_year_idv ?? 450000),
+  );
   const [cngIdv, setCngIdv] = useState(String(ex?.cng_idv ?? ld?.cng_idv ?? 0));
-  const tariffRate = String(ex?.tariff_rate ?? ld?.tariff_rate ?? 3.191);
+  const calculatedTariffRate = calculateIrdaTariffRate({
+    zone: tariffZone,
+    cubicCapacity: Number(cubicCapacity) || 1197,
+    vehicleAge: Number(vehicleAge) || 0,
+  });
+  const tariffRate = String(calculatedTariffRate);
   const [ncb, setNcb] = useState(String(ex?.ncb_percent ?? ld?.ncb ?? 20));
   const gstPercent = String(ex?.gst_percent ?? ld?.gst_percent ?? 18);
 
@@ -126,9 +188,9 @@ export function QuoteCalculatorClient({
         fuelType,
         city: ld?.city,
         ncb: Number(ncb) || 0,
-        vehicleAge: Number(ld?.vehicle_age ?? 1),
+        vehicleAge: Number(vehicleAge) || Number(ld?.vehicle_age ?? 1),
       }),
-    [discountRules, companyName, manufacturerName, modelName, fuelType, ld, ncb],
+    [discountRules, companyName, manufacturerName, modelName, fuelType, ld, ncb, vehicleAge],
   );
 
   const matchedAddonRate = useMemo(
@@ -141,9 +203,9 @@ export function QuoteCalculatorClient({
         fuelType,
         city: ld?.city,
         ncb: Number(ncb) || 0,
-        vehicleAge: Number(ld?.vehicle_age ?? 1),
+        vehicleAge: Number(vehicleAge) || Number(ld?.vehicle_age ?? 1),
       }),
-    [addonRates, companyName, addonPlan, manufacturerName, modelName, fuelType, ld, ncb],
+    [addonRates, companyName, addonPlan, manufacturerName, modelName, fuelType, ld, ncb, vehicleAge],
   );
 
   const [discount, setDiscount] = useState(
@@ -469,7 +531,7 @@ export function QuoteCalculatorClient({
                 />
               </div>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">IDV (₹)</span>
                 <input
                   type="number"
@@ -477,7 +539,16 @@ export function QuoteCalculatorClient({
                   onChange={(e) => setIdv(e.target.value)}
                   className={cn(CONTROL, "h-9 tabular-nums font-semibold")}
                 />
-              </label>
+                {matchedIdvEntry && (
+                  <button
+                    type="button"
+                    onClick={() => setIdv(String(matchedIdvEntry.first_year_idv))}
+                    className="text-left text-[10px] font-medium text-ink-muted hover:text-ink underline"
+                  >
+                    1st Yr IDV Master: {formatINR(matchedIdvEntry.first_year_idv)} (Use)
+                  </button>
+                )}
+              </div>
 
               <label className="flex flex-col gap-1">
                 <span className="font-medium text-ink-muted">
@@ -506,8 +577,43 @@ export function QuoteCalculatorClient({
                 )}
               </label>
 
+              <div className="flex flex-col gap-1">
+                <span className="font-medium text-ink-muted">City Zone (Tariff)</span>
+                <CustomSelect
+                  value={tariffZone}
+                  onChange={(v) => setTariffZone(v === "A" ? "A" : "B")}
+                  options={[
+                    { value: "A", label: "Zone A (Metro)" },
+                    { value: "B", label: "Zone B (Rest of India)" },
+                  ]}
+                />
+              </div>
+
               <label className="flex flex-col gap-1">
-                <span className="font-medium text-ink-muted">Tariff Rate (%)</span>
+                <span className="font-medium text-ink-muted">Engine CC</span>
+                <input
+                  type="number"
+                  min={50}
+                  value={cubicCapacity}
+                  onChange={(e) => setCubicCapacity(e.target.value)}
+                  className={cn(CONTROL, "h-9 tabular-nums")}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-medium text-ink-muted">Vehicle Age (yrs)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={vehicleAge}
+                  onChange={(e) => setVehicleAge(e.target.value)}
+                  className={cn(CONTROL, "h-9 tabular-nums")}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-medium text-ink-muted">Tariff Rate (%) · Auto</span>
                 <input
                   type="number"
                   step="0.001"

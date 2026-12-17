@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/module-types";
 import { audit, authorize, dbMessage, done, fail, text } from "@/lib/actions/shared";
 import type { CompanyAddress, MasterLookupSlug, MasterLookupType } from "@/lib/data/masters";
+import { inferCityZone } from "@/lib/quote-calculator";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -104,6 +105,7 @@ export async function saveMasterCity(payload: {
   name: string;
   rto_code: string;
   state: string;
+  zone?: "A" | "B";
   is_active?: boolean;
 }): Promise<ActionState> {
   const auth = await authorize("masters.manage");
@@ -112,6 +114,7 @@ export async function saveMasterCity(payload: {
   const name = payload.name.trim().toUpperCase();
   const rto_code = payload.rto_code.trim().toUpperCase();
   const state = payload.state.trim() || "Gujarat";
+  const zone = inferCityZone(name, payload.zone);
   if (!name || !rto_code) return fail("City name and RTO code are required.");
 
   const db = await createClient();
@@ -119,19 +122,28 @@ export async function saveMasterCity(payload: {
     name,
     rto_code,
     state,
+    zone,
     is_active: payload.is_active ?? true,
     updated_at: new Date().toISOString(),
   };
 
   if (payload.id && UUID.test(payload.id)) {
-    const res = await db.from("master_cities").update(row).eq("id", payload.id);
+    let res = await db.from("master_cities").update(row).eq("id", payload.id);
+    if (res.error && /zone|column/i.test(res.error.message || "")) {
+      const { zone: _z, ...compat } = row;
+      res = await db.from("master_cities").update(compat).eq("id", payload.id);
+    }
     if (res.error) return fail(dbMessage(res.error));
     await audit(db, auth.staff.id, "master_city.update", "master_cities", payload.id);
     revalidatePath("/masters/city");
     return done("City updated.");
   }
 
-  const res = await db.from("master_cities").insert(row).select("id").single();
+  let res = await db.from("master_cities").insert(row).select("id").single();
+  if (res.error && /zone|column/i.test(res.error.message || "")) {
+    const { zone: _z, ...compat } = row;
+    res = await db.from("master_cities").insert(compat).select("id").single();
+  }
   if (res.error) return fail(dbMessage(res.error));
   await audit(db, auth.staff.id, "master_city.create", "master_cities", res.data.id as string);
   revalidatePath("/masters/city");
@@ -688,7 +700,8 @@ async function bulkDeleteFromTable(
     | "vehicle_catalog"
     | "master_addon_plans"
     | "master_lookups"
-    | "master_data",
+    | "master_data"
+    | "master_idvs",
   ids: string[],
   auditAction: string,
   path: string,
@@ -752,7 +765,7 @@ export type ImportRowOutcome = {
 
 async function insertRowsWithDuplicateReport(
   db: Awaited<ReturnType<typeof createClient>>,
-  table: "master_cities" | "insurers" | "master_manufacturers" | "vehicle_catalog",
+  table: "master_cities" | "insurers" | "master_manufacturers" | "vehicle_catalog" | "master_idvs",
   prepared: { rowNumber: number; label: string; data: Record<string, unknown> }[],
   preSkipped: ImportRowOutcome[],
 ): Promise<{ imported: number; alreadyAvailable: number; skipped: number; results: ImportRowOutcome[] }> {
@@ -835,6 +848,7 @@ export async function importMasterCities(
         name,
         rto_code,
         state,
+        zone: inferCityZone(name, pickCol(r, ["zone", "city zone", "tariff zone"])),
         is_active: parseBoolFlag(pickCol(r, ["is_active", "active", "status"]), true),
         updated_at: new Date().toISOString(),
       },
@@ -1009,5 +1023,139 @@ export async function importMasterModels(
     ok: true,
     ...out,
     message: `Imported ${out.imported} model${out.imported === 1 ? "" : "s"}${out.alreadyAvailable ? `, ${out.alreadyAvailable} already available` : ""}${out.skipped ? `, ${out.skipped} skipped` : ""}.`,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* 7. IDV Master CRUD, Bulk Delete & Import                                   */
+/* -------------------------------------------------------------------------- */
+
+export async function saveMasterIdv(payload: {
+  id?: string;
+  make: string;
+  model_variant: string;
+  first_year_idv: number;
+  cubic_capacity?: number | null;
+  is_active?: boolean;
+}): Promise<ActionState> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+
+  const make = payload.make.trim().toUpperCase();
+  const model_variant = payload.model_variant.trim().toUpperCase();
+  const first_year_idv = Number(payload.first_year_idv);
+  if (!make || !model_variant) return fail("Make and Model & Variant are required.");
+  if (!Number.isFinite(first_year_idv) || first_year_idv <= 0) {
+    return fail("Enter a valid positive 1st Year Vehicle IDV.");
+  }
+
+  const db = await createClient();
+  const row = {
+    make,
+    model_variant,
+    first_year_idv,
+    cubic_capacity: payload.cubic_capacity ? Number(payload.cubic_capacity) : null,
+    is_active: payload.is_active ?? true,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (payload.id && UUID.test(payload.id)) {
+    const res = await db.from("master_idvs").update(row).eq("id", payload.id);
+    if (res.error) return fail(dbMessage(res.error));
+    await audit(db, auth.staff.id, "master_idv.update", "master_idvs", payload.id);
+    revalidatePath("/masters/idv");
+    return done("IDV entry updated.");
+  }
+
+  const res = await db.from("master_idvs").insert(row).select("id").single();
+  if (res.error) return fail(dbMessage(res.error));
+  await audit(db, auth.staff.id, "master_idv.create", "master_idvs", res.data.id as string);
+  revalidatePath("/masters/idv");
+  return done("IDV entry added.");
+}
+
+export async function deleteMasterIdv(id: string): Promise<ActionState> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  if (!UUID.test(id)) return fail("Invalid IDV entry ID.");
+
+  const db = await createClient();
+  const res = await db.from("master_idvs").delete().eq("id", id);
+  if (res.error) return fail(dbMessage(res.error));
+  await audit(db, auth.staff.id, "master_idv.delete", "master_idvs", id);
+  revalidatePath("/masters/idv");
+  return done("IDV entry deleted.");
+}
+
+export async function bulkDeleteMasterIdvs(ids: string[]): Promise<ActionState> {
+  return bulkDeleteFromTable("master_idvs", ids, "master_idv.bulk_delete", "/masters/idv");
+}
+
+export async function importMasterIdvs(
+  rows: Record<string, unknown>[],
+): Promise<ActionState & { imported?: number; alreadyAvailable?: number; skipped?: number; results?: ImportRowOutcome[] }> {
+  const auth = await authorize("masters.manage");
+  if (!auth.staff) return auth.error;
+  if (!Array.isArray(rows) || rows.length === 0) return fail("No rows found in file.");
+
+  const prepared: { rowNumber: number; label: string; data: Record<string, unknown> }[] = [];
+  const preSkipped: ImportRowOutcome[] = [];
+
+  rows.forEach((r, idx) => {
+    const rowNumber = idx + 1;
+    const make = pickCol(r, ["make", "manufacturer", "manufacturer name"]).toUpperCase();
+    const model_variant = pickCol(r, [
+      "model & variant",
+      "model & varient",
+      "model_variant",
+      "model variant",
+      "model",
+      "variant",
+    ]).toUpperCase();
+    const idvRaw = pickCol(r, [
+      "vehicle idv for 1st only",
+      "first_year_idv",
+      "1st year idv",
+      "idv",
+      "vehicle idv",
+      "first year idv",
+    ]);
+    const first_year_idv = numOrNull(idvRaw);
+    if (!make || !model_variant || first_year_idv === null || first_year_idv <= 0) {
+      preSkipped.push({
+        row: rowNumber,
+        label: [make, model_variant].filter(Boolean).join(" · ") || `Row ${rowNumber}`,
+        status: "Skipped",
+        message: "Missing Make, Model & Variant, or valid 1st Year IDV",
+      });
+      return;
+    }
+    const ccRaw = numOrNull(pickCol(r, ["cc", "cubic capacity", "cubic_capacity"]));
+    prepared.push({
+      rowNumber,
+      label: `${make} · ${model_variant}`,
+      data: {
+        make,
+        model_variant,
+        first_year_idv,
+        cubic_capacity: ccRaw !== null ? Math.round(ccRaw) : null,
+        is_active: parseBoolFlag(pickCol(r, ["is_active", "active", "status"]), true),
+        updated_at: new Date().toISOString(),
+      },
+    });
+  });
+
+  if (prepared.length === 0) return fail("Every row was missing Make, Model & Variant, or IDV.");
+
+  const db = await createClient();
+  const out = await insertRowsWithDuplicateReport(db, "master_idvs", prepared, preSkipped);
+  if (out.imported > 0) {
+    await audit(db, auth.staff.id, "master_idv.import", "master_idvs", null);
+    revalidatePath("/masters/idv");
+  }
+  return {
+    ok: true,
+    ...out,
+    message: `Imported ${out.imported} IDV entr${out.imported === 1 ? "y" : "ies"}${out.alreadyAvailable ? `, ${out.alreadyAvailable} already available` : ""}${out.skipped ? `, ${out.skipped} skipped` : ""}.`,
   };
 }

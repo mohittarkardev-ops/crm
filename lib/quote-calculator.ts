@@ -282,3 +282,105 @@ export function matchDiscountRange(
 
   return { minDiscount, maxDiscount };
 }
+
+/* -------------------------------------------------------------------------- */
+/* IRDA Tariff Own Damage Matrix (% of IDV) & IDV Master Lookup               */
+/* -------------------------------------------------------------------------- */
+
+export const ZONE_A_CITIES = new Set([
+  "AHMEDABAD",
+  "MUMBAI",
+  "DELHI",
+  "NEW DELHI",
+  "KOLKATA",
+  "CHENNAI",
+  "BENGALURU",
+  "BANGALORE",
+  "HYDERABAD",
+  "PUNE",
+]);
+
+export function inferCityZone(cityName?: string | null, explicitZone?: string | null): "A" | "B" {
+  const z = (explicitZone ?? "").trim().toUpperCase();
+  if (z === "A" || z === "ZONE A") return "A";
+  if (z === "B" || z === "ZONE B") return "B";
+  const city = (cityName ?? "").trim().toUpperCase();
+  return ZONE_A_CITIES.has(city) ? "A" : "B";
+}
+
+/**
+ * Exact IRDA Private Car Own Damage Base Tariff Rates (% of IDV):
+ * - Condition 1: City Zone (Zone A vs Zone B)
+ * - Condition 2: Engine Capacity (<= 1000 cc, 1000 - 1500 cc, > 1500 cc)
+ * - Condition 3: Vehicle Age (<= 5 yrs, 5 - 10 yrs, > 10 yrs)
+ */
+export function calculateIrdaTariffRate(input: {
+  zone: "A" | "B";
+  cubicCapacity?: number | null;
+  vehicleAge?: number | null;
+}): number {
+  const cc = Number(input.cubicCapacity ?? 0) > 0 ? Number(input.cubicCapacity) : 1197;
+  const age = Math.max(0, Number(input.vehicleAge ?? 0));
+  const isZoneA = input.zone === "A";
+
+  if (cc <= 1000) {
+    if (age <= 5) return isZoneA ? 3.127 : 3.039;
+    if (age <= 10) return isZoneA ? 3.283 : 3.191;
+    return isZoneA ? 3.361 : 3.267;
+  }
+  if (cc <= 1500) {
+    if (age <= 5) return isZoneA ? 3.283 : 3.191;
+    if (age <= 10) return isZoneA ? 3.447 : 3.351;
+    return isZoneA ? 3.529 : 3.43;
+  }
+  if (age <= 5) return isZoneA ? 3.44 : 3.343;
+  if (age <= 10) return isZoneA ? 3.612 : 3.51;
+  return isZoneA ? 3.698 : 3.594;
+}
+
+export type MasterIdvEntry = {
+  id: string;
+  make: string;
+  model_variant: string;
+  first_year_idv: number;
+  cubic_capacity: number | null;
+  is_active: boolean;
+};
+
+export function matchMasterIdv(
+  rules: MasterIdvEntry[],
+  criteria: { make?: string | null; model?: string | null; variant?: string | null },
+): MasterIdvEntry | null {
+  const mk = norm(criteria.make);
+  const md = norm(criteria.model);
+  const vr = norm(criteria.variant);
+  if (!mk || (!md && !vr)) return null;
+
+  const combo = [md, vr].filter(Boolean).join(" ").trim();
+  const active = rules.filter((r) => r.is_active && norm(r.make) === mk);
+  if (active.length === 0) return null;
+
+  // 1. Exact match on Model + Variant combo
+  if (combo) {
+    const exact = active.find((r) => norm(r.model_variant) === combo);
+    if (exact) return exact;
+  }
+  // 2. Exact match on Model only
+  if (md) {
+    const exactMod = active.find((r) => norm(r.model_variant) === md);
+    if (exactMod) return exactMod;
+  }
+  // 3. Partial match where model_variant starts with or contains model + variant
+  if (combo) {
+    const partial = active.find((r) => {
+      const mv = norm(r.model_variant);
+      return mv.includes(md) && (!vr || mv.includes(vr));
+    });
+    if (partial) return partial;
+  }
+  // 4. Fallback partial match on Model
+  if (md) {
+    return active.find((r) => norm(r.model_variant).includes(md)) ?? null;
+  }
+  return null;
+}

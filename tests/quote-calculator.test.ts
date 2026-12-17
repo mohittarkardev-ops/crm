@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  calculateIrdaTariffRate,
   calculateMotorQuote,
+  inferCityZone,
   matchAddonRate,
   matchDiscountRange,
+  matchMasterIdv,
   type AddonRateRule,
   type DiscountRule,
+  type MasterIdvEntry,
 } from "@/lib/quote-calculator";
 
 test("1. SAOD quote calculation matches Indian motor insurance math", () => {
@@ -165,4 +169,42 @@ test("4. matchDiscountRange returns min and max discount bounds", () => {
     vehicleAge: 1,
   });
   assert.deepEqual(range, { minDiscount: 75, maxDiscount: 85 });
+});
+
+test("5. calculateIrdaTariffRate matches all 9 IRDA matrix slabs for Zone A & Zone B", () => {
+  assert.equal(inferCityZone("AHMEDABAD"), "A");
+  assert.equal(inferCityZone("RAJKOT"), "B");
+
+  // <= 1000 cc
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 998, vehicleAge: 3 }), 3.127);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 998, vehicleAge: 3 }), 3.039);
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 998, vehicleAge: 7 }), 3.283);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 998, vehicleAge: 7 }), 3.191);
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 998, vehicleAge: 12 }), 3.361);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 998, vehicleAge: 12 }), 3.267);
+
+  // 1000 - 1500 cc
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 1197, vehicleAge: 4 }), 3.283);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 1197, vehicleAge: 4 }), 3.191);
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 1497, vehicleAge: 8 }), 3.447);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 1497, vehicleAge: 8 }), 3.351);
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 1500, vehicleAge: 11 }), 3.529);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 1500, vehicleAge: 11 }), 3.43);
+
+  // > 1500 cc
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 1998, vehicleAge: 2 }), 3.44);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 1998, vehicleAge: 2 }), 3.343);
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 2179, vehicleAge: 6 }), 3.612);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 2179, vehicleAge: 6 }), 3.51);
+  assert.equal(calculateIrdaTariffRate({ zone: "A", cubicCapacity: 2179, vehicleAge: 14 }), 3.698);
+  assert.equal(calculateIrdaTariffRate({ zone: "B", cubicCapacity: 2179, vehicleAge: 14 }), 3.594);
+});
+
+test("6. matchMasterIdv finds 1st year IDV by Make and Model & Variant", () => {
+  const entries: MasterIdvEntry[] = [
+    { id: "i1", make: "MARUTI", model_variant: "SWIFT VXI", first_year_idv: 650000, cubic_capacity: 1197, is_active: true },
+    { id: "i2", make: "MARUTI", model_variant: "SWIFT", first_year_idv: 590000, cubic_capacity: 1197, is_active: true },
+  ];
+  assert.equal(matchMasterIdv(entries, { make: "MARUTI", model: "SWIFT", variant: "VXI" })?.first_year_idv, 650000);
+  assert.equal(matchMasterIdv(entries, { make: "MARUTI", model: "SWIFT" })?.first_year_idv, 590000);
 });

@@ -408,7 +408,10 @@ export function DiscountRuleMatrixClient({
                   <span className="font-medium text-ink-muted">Manufacturer (optional)</span>
                   <CustomSelect
                     value={mfg}
-                    onChange={setMfg}
+                    onChange={(v) => {
+                      setMfg(v);
+                      setModel("");
+                    }}
                     searchable
                     options={[
                       { value: "", label: "All manufacturers" },
@@ -417,16 +420,30 @@ export function DiscountRuleMatrixClient({
                   />
                 </div>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">Model (optional)</span>
-                  <input
-                    type="text"
+                  <CustomSelect
                     value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="All models"
-                    className={cn(CONTROL, "h-9")}
+                    onChange={setModel}
+                    searchable
+                    options={(() => {
+                      const mk = mfg.trim().toLowerCase();
+                      const names = Array.from(
+                        new Set(
+                          dropdowns.models
+                            .filter((m) => !mk || m.make.toLowerCase() === mk)
+                            .map((m) => m.model)
+                            .filter(Boolean),
+                        ),
+                      ).sort();
+                      const opts = [{ value: "", label: "All models" }, ...names.map((n) => ({ value: n, label: n }))];
+                      if (model && !opts.some((o) => o.value.toLowerCase() === model.toLowerCase())) {
+                        opts.push({ value: model, label: model });
+                      }
+                      return opts;
+                    })()}
                   />
-                </label>
+                </div>
 
                 <div className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">Fuel Type (optional)</span>

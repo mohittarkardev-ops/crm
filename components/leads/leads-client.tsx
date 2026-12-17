@@ -70,9 +70,12 @@ function getStaleRemarkDays(r: ExtendedMasterDataRow, todayStr?: string): number
 const ALLOWED_LEAD_STATUSES = ["new", "interested", "re follow up", "lost"];
 import { formatDate, formatINR } from "@/lib/format";
 import {
+  calculateIrdaTariffRate,
   calculateMotorQuote,
+  inferCityZone,
   matchAddonRate,
   matchDiscountRange,
+  matchMasterIdv,
   type AddonRateRule,
   type DiscountRule,
 } from "@/lib/quote-calculator";
@@ -204,10 +207,23 @@ export function LeadsClient({
         c.is_active &&
         (!NON_MOTOR_RE.test(c.name) || Number(c.saod_benefits ?? 0) > 0 || Number(c.package_benefits ?? 0) > 0),
     );
-    const idv = Number(compareRow.idv ?? 0);
-    const tariff = Number(compareRow.tariff_rate ?? 3.191);
-    const ncbNum = Number(cmpNcb) || 0;
+    const matchedIdv = matchMasterIdv(dropdowns.idvs ?? [], {
+      make: compareRow.manufacturer_name,
+      model: compareRow.model,
+      variant: compareRow.variant,
+    });
+    const idv = Number(compareRow.idv ?? matchedIdv?.first_year_idv ?? 0);
+    const cityObj = (dropdowns.cities ?? []).find(
+      (c) => c.name.toUpperCase() === (compareRow.city ?? "").trim().toUpperCase(),
+    );
+    const zone = inferCityZone(compareRow.city, cityObj?.zone);
     const age = Number(compareRow.vehicle_age ?? 1);
+    const cc = Number(compareRow.cubic_capacity ?? matchedIdv?.cubic_capacity ?? 1197);
+    const tariff =
+      Number(compareRow.tariff_rate ?? 0) > 0
+        ? Number(compareRow.tariff_rate)
+        : calculateIrdaTariffRate({ zone, cubicCapacity: cc, vehicleAge: age });
+    const ncbNum = Number(cmpNcb) || 0;
     const polType = compareRow.policy_type || "SAOD";
     const isSaod = polType.toUpperCase() === "SAOD";
 

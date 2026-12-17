@@ -30,6 +30,7 @@ import {
   UserPlus,
   ClipboardCheck,
   Printer,
+  Tag,
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionKey } from "@/lib/rbac/permissions";
@@ -73,6 +74,7 @@ export const MASTER_ITEMS: NavItem[] = [
   { href: "/masters/city", label: "City", icon: MapPin, permission: "masters.view" },
   { href: "/masters/manufacturer", label: "Manufacturer", icon: Factory, permission: "masters.view" },
   { href: "/masters/model-variant", label: "Model / Variant", icon: CarFront, permission: "masters.view" },
+  { href: "/masters/idv", label: "IDV Master", icon: Tag, permission: "masters.view" },
   { href: "/masters/fuel-type", label: "Fuel Type", icon: Fuel, permission: "masters.view" },
   { href: "/masters/policy-type", label: "Policy Type", icon: FileBadge2, permission: "masters.view" },
   { href: "/masters/insurance-type", label: "Insurance Type", icon: Shield, permission: "masters.view" },
