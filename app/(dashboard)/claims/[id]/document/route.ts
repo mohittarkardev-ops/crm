@@ -25,17 +25,31 @@ export async function GET(
   const db = await createClient();
   const { data: claim, error: claimErr } = await db
     .from("claims")
-    .select("document_path")
+    .select("document_path, remarks")
     .eq("id", id)
     .maybeSingle();
 
   if (claimErr) return new NextResponse(claimErr.message, { status: 500 });
-  if (!claim?.document_path) return new NextResponse("No document attached to this claim", { status: 404 });
+
+  const requestedPath = request.nextUrl.searchParams.get("path")?.trim();
+  let targetPath: string | null = (claim?.document_path as string | null) ?? null;
+
+  if (requestedPath) {
+    const allowedPrefix = `claims/${id}/`;
+    const inRemarks = typeof claim?.remarks === "string" && claim.remarks.includes(requestedPath);
+    if (requestedPath.startsWith(allowedPrefix) && (inRemarks || requestedPath === claim?.document_path)) {
+      targetPath = requestedPath;
+    } else {
+      return new NextResponse("Requested document path not found on this claim", { status: 404 });
+    }
+  }
+
+  if (!targetPath) return new NextResponse("No document attached to this claim", { status: 404 });
 
   const download = request.nextUrl.searchParams.get("download") === "1";
   const { data, error } = await db.storage
     .from("DOCUMENTS")
-    .createSignedUrl(claim.document_path as string, 60, download ? { download: true } : undefined);
+    .createSignedUrl(targetPath, 60, download ? { download: true } : undefined);
 
   if (error || !data) return new NextResponse(error?.message ?? "Could not open this file", { status: 404 });
   return NextResponse.redirect(data.signedUrl);

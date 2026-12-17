@@ -1113,6 +1113,7 @@ export async function importMasterIdvs(
       "variant",
     ]).toUpperCase();
     const idvRaw = pickCol(r, [
+      "vehicle idv for 1st year only",
       "vehicle idv for 1st only",
       "first_year_idv",
       "1st year idv",

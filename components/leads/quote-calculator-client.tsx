@@ -99,8 +99,6 @@ export function QuoteCalculatorClient({
   const manufacturerName = ex?.manufacturer_name ?? ld?.manufacturer_name ?? pf?.manufacturerName ?? "";
   const modelName = ex?.model ?? ld?.model ?? pf?.model ?? "";
   const variantName = ex?.variant ?? ld?.variant ?? pf?.variant ?? "";
-  const fuelType = ex?.fuel_type ?? ld?.fuel_type ?? pf?.fuelType ?? dropdowns.fuelTypes[0] ?? "PETROL";
-  const dueDate = ex?.due_date ?? ld?.insurance_due_date ?? pf?.dueDate ?? "";
 
   const matchedCatalog = useMemo(
     () =>
@@ -118,6 +116,10 @@ export function QuoteCalculatorClient({
       null,
     [modelVariants, manufacturerName, modelName, variantName],
   );
+
+  const fuelType =
+    ex?.fuel_type ?? ld?.fuel_type ?? pf?.fuelType ?? matchedCatalog?.fuel_type ?? dropdowns.fuelTypes[0] ?? "PETROL";
+  const dueDate = ex?.due_date ?? ld?.insurance_due_date ?? pf?.dueDate ?? "";
 
   const matchedIdvEntry = useMemo(
     () =>

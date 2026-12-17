@@ -19,6 +19,7 @@ import { exportMasterSheet, MasterBulkActions, useMasterSelection } from "@/comp
 import { cn } from "@/lib/cn";
 import type { MasterDataRow, MasterDropdownBundle, MasterModelVariantRow } from "@/lib/data/masters";
 import { formatDate, formatINR } from "@/lib/format";
+import { resolveModelDefaults } from "@/lib/vehicle-catalog";
 
 export function MasterDataClient({
   initialRows,
@@ -567,6 +568,18 @@ export function MasterDataClient({
                       onChange={(v) => {
                         setField("model", v);
                         setField("variant", "");
+                        if (!v) return;
+                        const resolved = resolveModelDefaults(modelVariants, {
+                          model: v,
+                          make: String(form.manufacturer_name ?? ""),
+                          availableMakes: dropdowns.manufacturers,
+                          availableFuels: dropdowns.fuelTypes,
+                        });
+                        if (!form.manufacturer_name && resolved.make) setField("manufacturer_name", resolved.make);
+                        if (resolved.fuel) setField("fuel_type", resolved.fuel);
+                        if (resolved.cubicCapacity && !form.cubic_capacity) {
+                          setField("cubic_capacity", resolved.cubicCapacity);
+                        }
                       }}
                       searchable
                       options={[{ value: "", label: "Select model" }, ...modelOptions]}
@@ -576,7 +589,21 @@ export function MasterDataClient({
                     <span className="font-medium text-ink-muted">Variant</span>
                     <CustomSelect
                       value={String(form.variant ?? "")}
-                      onChange={(v) => setField("variant", v)}
+                      onChange={(v) => {
+                        setField("variant", v);
+                        if (!v) return;
+                        const resolved = resolveModelDefaults(modelVariants, {
+                          model: String(form.model ?? ""),
+                          make: String(form.manufacturer_name ?? ""),
+                          variant: v,
+                          availableMakes: dropdowns.manufacturers,
+                          availableFuels: dropdowns.fuelTypes,
+                        });
+                        if (resolved.fuel) setField("fuel_type", resolved.fuel);
+                        if (resolved.cubicCapacity && !form.cubic_capacity) {
+                          setField("cubic_capacity", resolved.cubicCapacity);
+                        }
+                      }}
                       searchable
                       options={[{ value: "", label: "Select variant" }, ...variantOptions]}
                     />

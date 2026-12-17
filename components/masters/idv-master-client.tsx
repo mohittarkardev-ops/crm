@@ -168,7 +168,7 @@ export function IdvMasterClient({
       source.map((r) => ({
         Make: r.make,
         "Model & Variant": r.model_variant,
-        "Vehicle IDV for 1st Only": r.first_year_idv,
+        "Vehicle IDV for 1st Year Only": r.first_year_idv,
         CC: r.cubic_capacity ?? "",
         Active: r.is_active ? "Yes" : "No",
       })),
@@ -217,14 +217,14 @@ export function IdvMasterClient({
                   {
                     Make: "MARUTI",
                     "Model & Variant": "SWIFT VXI",
-                    "Vehicle IDV for 1st Only": 650000,
+                    "Vehicle IDV for 1st Year Only": 650000,
                     CC: 1197,
                     Active: "Yes",
                   },
                   {
                     Make: "HYUNDAI",
                     "Model & Variant": "CRETA SX PETROL",
-                    "Vehicle IDV for 1st Only": 1350000,
+                    "Vehicle IDV for 1st Year Only": 1350000,
                     CC: 1497,
                     Active: "Yes",
                   },
@@ -288,7 +288,7 @@ export function IdvMasterClient({
                 <th className="py-2.5 pr-4 font-medium w-10">#</th>
                 <th className="py-2.5 pr-4 font-medium">Make</th>
                 <th className="py-2.5 pr-4 font-medium">Model &amp; Variant</th>
-                <th className="py-2.5 pr-4 font-medium text-right">Vehicle IDV (1st Only)</th>
+                <th className="py-2.5 pr-4 font-medium text-right">Vehicle IDV for 1st Year Only</th>
                 <th className="py-2.5 pr-4 font-medium text-right">CC</th>
                 <th className="py-2.5 pr-4 font-medium">Status</th>
                 {canManage && <th className="py-2.5 text-right font-medium">Actions</th>}
@@ -419,7 +419,7 @@ export function IdvMasterClient({
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="font-medium text-ink-muted">Vehicle IDV for 1st Only (₹) *</span>
+                  <span className="font-medium text-ink-muted">Vehicle IDV for 1st Year Only (₹) *</span>
                   <input
                     type="number"
                     required

@@ -1135,3 +1135,89 @@ export function getModelsForMake(
   }
   return Array.from(modelsSet).sort((a, b) => a.localeCompare(b));
 }
+
+export type ModelLookupCandidate = {
+  make: string;
+  model: string;
+  variant?: string | null;
+  fuel_type?: string | null;
+  cubic_capacity?: number | null;
+  category?: VehicleCategory | null;
+};
+
+/**
+ * Resolves Manufacturer, Fuel Type, Cubic Capacity, and Category from Model Master rows
+ * whenever a Model (and optional Make / Variant) is selected.
+ */
+export function resolveModelDefaults(
+  models: ModelLookupCandidate[],
+  args: {
+    model: string;
+    make?: string;
+    variant?: string;
+    availableMakes?: string[];
+    availableFuels?: string[];
+  },
+): {
+  make: string | null;
+  fuel: string | null;
+  cubicCapacity: number | null;
+  category: VehicleCategory | null;
+} {
+  const cleanModel = args.model.trim().toLowerCase();
+  if (!cleanModel) return { make: null, fuel: null, cubicCapacity: null, category: null };
+
+  const cleanMake = (args.make ?? "").trim().toLowerCase();
+  const cleanVariant = (args.variant ?? "").trim().toLowerCase();
+
+  let matches = models.filter(
+    (m) =>
+      m.model.trim().toLowerCase() === cleanModel &&
+      (!cleanMake || m.make.trim().toLowerCase() === cleanMake),
+  );
+  if (matches.length === 0 && cleanMake) {
+    matches = models.filter((m) => m.model.trim().toLowerCase() === cleanModel);
+  }
+  if (cleanVariant) {
+    const exact = matches.filter((m) => (m.variant ?? "").trim().toLowerCase() === cleanVariant);
+    if (exact.length > 0) matches = exact;
+  }
+  if (matches.length === 0) return { make: null, fuel: null, cubicCapacity: null, category: null };
+
+  const uniqueMakes = Array.from(new Set(matches.map((m) => m.make.trim()).filter(Boolean)));
+  let resolvedMake: string | null = null;
+  if (uniqueMakes.length === 1 || (!cleanMake && uniqueMakes[0])) {
+    resolvedMake =
+      args.availableMakes?.find((x) => x.toLowerCase() === uniqueMakes[0].toLowerCase()) ?? uniqueMakes[0];
+  }
+
+  const uniqueFuels = Array.from(
+    new Set(
+      matches
+        .map((m) => {
+          const raw = (m.fuel_type ?? "").trim();
+          if (!raw) return "";
+          return args.availableFuels?.find((f) => f.toLowerCase() === raw.toLowerCase()) ?? raw;
+        })
+        .filter(Boolean),
+    ),
+  );
+  const resolvedFuel = uniqueFuels.length === 1 ? uniqueFuels[0] : null;
+
+  const uniqueCcs = Array.from(
+    new Set(matches.map((m) => m.cubic_capacity).filter((c): c is number => typeof c === "number" && c > 0)),
+  );
+  const resolvedCc = uniqueCcs.length === 1 ? uniqueCcs[0] : null;
+
+  const uniqueCats = Array.from(
+    new Set(matches.map((m) => m.category).filter((c): c is VehicleCategory => Boolean(c))),
+  );
+  const resolvedCat = uniqueCats.length === 1 ? uniqueCats[0] : null;
+
+  return {
+    make: resolvedMake,
+    fuel: resolvedFuel,
+    cubicCapacity: resolvedCc,
+    category: resolvedCat,
+  };
+}

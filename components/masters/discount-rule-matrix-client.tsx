@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/cn";
 import type { MasterDropdownBundle } from "@/lib/data/masters";
 import type { DiscountRule } from "@/lib/quote-calculator";
+import { resolveModelDefaults } from "@/lib/vehicle-catalog";
 
 export function DiscountRuleMatrixClient({
   initialRows,
@@ -424,7 +425,18 @@ export function DiscountRuleMatrixClient({
                   <span className="font-medium text-ink-muted">Model (optional)</span>
                   <CustomSelect
                     value={model}
-                    onChange={setModel}
+                    onChange={(v) => {
+                      setModel(v);
+                      if (!v) return;
+                      const resolved = resolveModelDefaults(dropdowns.models, {
+                        model: v,
+                        make: mfg,
+                        availableMakes: dropdowns.manufacturers,
+                        availableFuels: dropdowns.fuelTypes,
+                      });
+                      if (!mfg && resolved.make) setMfg(resolved.make);
+                      if (resolved.fuel) setFuel(resolved.fuel);
+                    }}
                     searchable
                     options={(() => {
                       const mk = mfg.trim().toLowerCase();

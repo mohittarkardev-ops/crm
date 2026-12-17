@@ -518,7 +518,14 @@ export type MasterDropdownBundle = {
   cities: { name: string; rtoCode: string; zone: "A" | "B" }[];
   companies: string[];
   manufacturers: string[];
-  models: { make: string; model: string; variant: string; cubic_capacity: number | null }[];
+  models: {
+    category: "2W" | "4W" | "CW";
+    make: string;
+    model: string;
+    variant: string;
+    fuel_type: string | null;
+    cubic_capacity: number | null;
+  }[];
   ncbs: string[];
   gsts: string[];
   policyTypes: string[];
@@ -553,9 +560,11 @@ export async function getMasterDropdownBundle(): Promise<MasterDropdownBundle> {
   const dbModels = modelsRes.rows
     .filter((m) => m.is_active)
     .map((m) => ({
+      category: m.category,
       make: m.make,
       model: m.model,
       variant: m.variant,
+      fuel_type: m.fuel_type,
       cubic_capacity: m.cubic_capacity,
     }));
 
