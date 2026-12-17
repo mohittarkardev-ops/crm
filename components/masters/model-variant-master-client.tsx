@@ -239,6 +239,11 @@ export function ModelVariantMasterClient({
                 onBulkDelete={handleBulkDelete}
                 onExport={handleExport}
                 onImportRows={handleImportRows}
+                sampleFilename="models-sample"
+                sampleRows={[
+                  { Category: "4W", Manufacturer: "MARUTI", Model: "SWIFT", "Fuel Type": "PETROL", "Body Type": "Hatchback", Active: "Yes" },
+                  { Category: "2W", Manufacturer: "HONDA", Model: "ACTIVA 6G", "Fuel Type": "PETROL", "Body Type": "Scooter", Active: "Yes" },
+                ]}
                 deleting={bulkDeleting}
               />
               {canManage && (

@@ -198,6 +198,27 @@ export function AddonRateMatrixClient({
                 onBulkDelete={handleBulkDelete}
                 onExport={handleExport}
                 onImportRows={handleImportRows}
+                sampleFilename="addon-rates-sample"
+                sampleRows={[
+                  {
+                    Company: "TATA AIG GENERAL INSURANCE CO LTD",
+                    "AddOn Plan": "ZCE",
+                    "Vehicle Age": 1,
+                    "Min IDV": 0,
+                    "Max IDV": 500000,
+                    "Rate (%)": 0.52,
+                    Active: "Yes",
+                  },
+                  {
+                    Company: "ICICI LOMBARD GENERAL INSURANCE CO LTD",
+                    "AddOn Plan": "ZERO DEP",
+                    "Vehicle Age": 2,
+                    "Min IDV": 500001,
+                    "Max IDV": 1500000,
+                    "Rate (%)": 0.65,
+                    Active: "Yes",
+                  },
+                ]}
                 deleting={bulkDeleting}
               />
               {canManage && (

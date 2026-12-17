@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
-import { Download, Trash2, UploadCloud } from "lucide-react";
+import { Download, FileSpreadsheet, Trash2, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { toast } from "@/components/ui/toaster";
@@ -96,6 +96,8 @@ export function MasterBulkActions({
   onBulkDelete,
   onExport,
   onImportRows,
+  sampleFilename,
+  sampleRows,
   deleting,
 }: {
   canManage: boolean;
@@ -106,6 +108,8 @@ export function MasterBulkActions({
   onBulkDelete: () => Promise<void> | void;
   onExport: () => void;
   onImportRows?: (rows: Record<string, unknown>[]) => Promise<void>;
+  sampleFilename?: string;
+  sampleRows?: Record<string, unknown>[];
   deleting?: boolean;
 }) {
   const [importing, setImporting] = useState(false);
@@ -189,6 +193,21 @@ export function MasterBulkActions({
             <UploadCloud size={14} />
             Import
           </Button>
+          {sampleRows && sampleRows.length > 0 && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-9 px-3 text-xs"
+              onClick={() => {
+                exportMasterSheet(sampleRows, sampleFilename || "sample-import", "Sample");
+                toast("Sample import template downloaded.");
+              }}
+              title="Download sample Excel template"
+            >
+              <FileSpreadsheet size={14} />
+              Sample
+            </Button>
+          )}
         </>
       )}
     </div>

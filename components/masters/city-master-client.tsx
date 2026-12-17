@@ -180,6 +180,11 @@ export function CityMasterClient({
                 onBulkDelete={handleBulkDelete}
                 onExport={handleExport}
                 onImportRows={handleImportRows}
+                sampleFilename="cities-rto-sample"
+                sampleRows={[
+                  { City: "RAJKOT", "RTO Code": "GJ03", State: "Gujarat", Active: "Yes" },
+                  { City: "AHMEDABAD", "RTO Code": "GJ01", State: "Gujarat", Active: "Yes" },
+                ]}
                 deleting={bulkDeleting}
               />
               {canManage && (

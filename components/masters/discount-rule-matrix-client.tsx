@@ -197,6 +197,22 @@ export function DiscountRuleMatrixClient({
                 onBulkDelete={handleBulkDelete}
                 onExport={handleExport}
                 onImportRows={handleImportRows}
+                sampleFilename="discount-rules-sample"
+                sampleRows={[
+                  {
+                    Company: "TATA AIG GENERAL INSURANCE CO LTD",
+                    Manufacturer: "MARUTI",
+                    Model: "SWIFT",
+                    Segment: "4W",
+                    "Fuel Type": "PETROL",
+                    "Vehicle Age": 2,
+                    "Min Discount": 50,
+                    "Max Discount": 80,
+                    NCB: 20,
+                    City: "RAJKOT",
+                    Active: "Yes",
+                  },
+                ]}
                 deleting={bulkDeleting}
               />
               {canManage && (

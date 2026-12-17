@@ -185,6 +185,11 @@ export function ManufacturerMasterClient({
                 onBulkDelete={handleBulkDelete}
                 onExport={handleExport}
                 onImportRows={handleImportRows}
+                sampleFilename="manufacturers-sample"
+                sampleRows={[
+                  { Manufacturer: "MARUTI", Category: "4W", Active: "Yes" },
+                  { Manufacturer: "HONDA", Category: "2W", Active: "Yes" },
+                ]}
                 deleting={bulkDeleting}
               />
               {canManage && (

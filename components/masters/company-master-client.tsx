@@ -215,6 +215,19 @@ export function CompanyMasterClient({
                   onBulkDelete={handleBulkDelete}
                   onExport={handleExport}
                   onImportRows={handleImportRows}
+                  sampleFilename="companies-sample"
+                  sampleRows={[
+                    {
+                      Company: "TATA AIG GENERAL INSURANCE CO LTD",
+                      "BG Color": "#1F497D",
+                      "Text Color": "#FFFFFF",
+                      "SAOD Benefits": 986,
+                      "Package Benefits": 1200,
+                      "PA to Owner": 330,
+                      "Logo URL": "",
+                      Active: "Yes",
+                    },
+                  ]}
                   deleting={bulkDeleting}
                 />
               )}

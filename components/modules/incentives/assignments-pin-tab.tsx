@@ -676,6 +676,23 @@ export function AssignmentsPinTab({ data }: { data: IncentivesDashboardPayload }
               >
                 <UploadCloud size={14} /> Import CSV / XLSX
               </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-8 px-3 text-xs"
+                onClick={async () => {
+                  const XLSX = await import("xlsx");
+                  const ws = XLSX.utils.json_to_sheet([
+                    { Pincode: "360001", StateName: "Gujarat", DistrictsName: "Rajkot", PostOfficeName: "Rajkot HO" },
+                    { Pincode: "380001", StateName: "Gujarat", DistrictsName: "Ahmedabad", PostOfficeName: "Lal Darwaja" },
+                  ]);
+                  const wb = XLSX.utils.book_new();
+                  XLSX.utils.book_append_sheet(wb, ws, "PincodeSample");
+                  XLSX.writeFile(wb, "pincode-import-sample.xlsx");
+                }}
+              >
+                Sample
+              </Button>
               <input
                 ref={pinInputRef}
                 type="file"

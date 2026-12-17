@@ -5,9 +5,11 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
+  FileSpreadsheet,
   RotateCcw,
   TableProperties,
 } from "lucide-react";
+import { exportMasterSheet } from "@/components/masters/master-bulk-tools";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { ImportCopilotCharacter } from "@/components/ui/characters";
@@ -346,6 +348,44 @@ export function ColumnMapper({ customFields }: ColumnMapperProps) {
               <p className="text-xs text-ink-muted mt-1">
                 Upload CSV, Excel (.xlsx, .xls), or JSON. Header names will be matched automatically.
               </p>
+              <div className="mt-3 flex justify-center">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-8 px-3 text-xs"
+                  onClick={() => {
+                    exportMasterSheet(
+                      [
+                        {
+                          registration_no: "GJ03AB1234",
+                          owner_name: "RAJESH PATEL",
+                          contact_number: "9876543210",
+                          permanent_address: "150 FEET RING ROAD, RAJKOT",
+                          city: "RAJKOT",
+                          manufacturer_name: "MARUTI",
+                          model: "SWIFT",
+                          fuel_type: "PETROL",
+                          insurance_company_name: "TATA AIG GENERAL INSURANCE CO LTD",
+                          policy_type: "Package",
+                          insurance_type: "Renewal",
+                          policy_number: "POL123456789",
+                          insurance_due_date: "2026-12-31",
+                          idv: 480000,
+                          ncb: 20,
+                          discount: 65,
+                          allocated_to_user: "Telecaller 1",
+                        },
+                      ],
+                      "bulk-import-sample",
+                      "MasterDataSample",
+                    );
+                    toast("Sample import template downloaded.");
+                  }}
+                >
+                  <FileSpreadsheet size={13} />
+                  Download Sample Excel
+                </Button>
+              </div>
             </div>
 
             <div

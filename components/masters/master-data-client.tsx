@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import * as XLSX from "xlsx";
-import { ArrowRightLeft, Download, Flame, Pencil, Plus, Search, Trash2, UploadCloud, X } from "lucide-react";
+import { ArrowRightLeft, Download, FileSpreadsheet, Flame, Pencil, Plus, Search, Trash2, UploadCloud, X } from "lucide-react";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
@@ -228,6 +228,43 @@ export function MasterDataClient({
                   >
                     <UploadCloud size={14} />
                     Import CSV / Excel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="h-9 px-3 text-xs"
+                    onClick={() => {
+                      exportMasterSheet(
+                        [
+                          {
+                            registration_no: "GJ03AB1234",
+                            owner_name: "RAJESH PATEL",
+                            contact_number: "9876543210",
+                            permanent_address: "150 FEET RING ROAD, RAJKOT",
+                            city: "RAJKOT",
+                            manufacturer_name: "MARUTI",
+                            model: "SWIFT",
+                            fuel_type: "PETROL",
+                            insurance_company_name: "TATA AIG GENERAL INSURANCE CO LTD",
+                            policy_type: "Package",
+                            insurance_type: "Renewal",
+                            policy_number: "POL123456789",
+                            insurance_due_date: "2026-12-31",
+                            idv: 480000,
+                            ncb: 20,
+                            discount: 65,
+                            allocated_to_user: "Telecaller 1",
+                          },
+                        ],
+                        "master-data-sample",
+                        "MasterDataSample",
+                      );
+                      toast("Sample Master Data template downloaded.");
+                    }}
+                    title="Download sample Excel template"
+                  >
+                    <FileSpreadsheet size={14} />
+                    Sample File
                   </Button>
                   <Button type="button" variant="primary" className="h-9 px-3.5 text-xs" onClick={openNew}>
                     <Plus size={14} />

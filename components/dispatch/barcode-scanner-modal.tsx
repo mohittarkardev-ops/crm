@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
-import { Camera, X } from "lucide-react";
+import { Camera, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const SUPPORTED_FORMATS = [
@@ -14,6 +14,8 @@ const SUPPORTED_FORMATS = [
   Html5QrcodeSupportedFormats.ITF,
   Html5QrcodeSupportedFormats.QR_CODE,
 ];
+
+const IDLE_TIMEOUT_MS = 60_000;
 
 export function BarcodeScannerModal({
   open,
@@ -33,13 +35,54 @@ export function BarcodeScannerModal({
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [pausedIdle, setPausedIdle] = useState(false);
+  const [restartNonce, setRestartNonce] = useState(0);
+
+  const releaseCameraHardware = useCallback(async () => {
+    const s = scannerRef.current;
+    scannerRef.current = null;
+    if (s) {
+      try {
+        if (s.isScanning) await s.stop();
+      } catch {
+        /* ignore */
+      }
+      try {
+        s.clear();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (typeof document !== "undefined") {
+      const container = document.getElementById(regionId);
+      container?.querySelectorAll("video").forEach((video) => {
+        const stream = video.srcObject as MediaStream | null;
+        if (stream) {
+          stream.getTracks().forEach((track) => track.stop());
+          video.srcObject = null;
+        }
+      });
+    }
+  }, [regionId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      void releaseCameraHardware();
+      return;
+    }
 
     let cancelled = false;
     setErrorMsg(null);
+    setPausedIdle(false);
     setStarting(true);
+
+    const idleTimer = setTimeout(() => {
+      if (cancelled) return;
+      cancelled = true;
+      void releaseCameraHardware();
+      setPausedIdle(true);
+      setStarting(false);
+    }, IDLE_TIMEOUT_MS);
 
     const startCamera = async () => {
       try {
@@ -50,10 +93,14 @@ export function BarcodeScannerModal({
         scannerRef.current = scanner;
 
         const cameras = await Html5Qrcode.getCameras();
-        if (cancelled) return;
+        if (cancelled) {
+          await releaseCameraHardware();
+          return;
+        }
         if (!cameras || cameras.length === 0) {
           setErrorMsg("No camera detected. You can still use a USB/Bluetooth handheld scanner in the scan box.");
           setStarting(false);
+          clearTimeout(idleTimer);
           return;
         }
 
@@ -66,19 +113,19 @@ export function BarcodeScannerModal({
           (decodedText) => {
             if (cancelled) return;
             cancelled = true;
-            void scanner
-              .stop()
-              .catch(() => {})
-              .finally(() => {
-                onScan(decodedText.trim());
-              });
+            clearTimeout(idleTimer);
+            void releaseCameraHardware().finally(() => {
+              onScan(decodedText.trim());
+            });
           },
           () => {
             /* ignore per-frame decode misses */
           },
         );
         if (!cancelled) setStarting(false);
+        else await releaseCameraHardware();
       } catch (err) {
+        clearTimeout(idleTimer);
         if (!cancelled) {
           setErrorMsg(
             err instanceof Error
@@ -97,13 +144,10 @@ export function BarcodeScannerModal({
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      const s = scannerRef.current;
-      scannerRef.current = null;
-      if (s && s.isScanning) {
-        void s.stop().catch(() => {});
-      }
+      clearTimeout(idleTimer);
+      void releaseCameraHardware();
     };
-  }, [open, regionId, onScan]);
+  }, [open, regionId, onScan, restartNonce, releaseCameraHardware]);
 
   if (!open) return null;
 
@@ -120,7 +164,10 @@ export function BarcodeScannerModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              void releaseCameraHardware();
+              onClose();
+            }}
             className="rounded-control p-1 text-ink-muted hover:bg-surface-muted hover:text-ink"
           >
             <X size={16} />
@@ -131,15 +178,37 @@ export function BarcodeScannerModal({
           <div id={regionId} className="min-h-[240px] w-full" />
         </div>
 
-        {starting && !errorMsg && (
+        {starting && !errorMsg && !pausedIdle && (
           <p className="mt-2 text-center text-xs text-ink-muted">Starting camera…</p>
+        )}
+        {pausedIdle && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-control bg-surface-muted px-3 py-2 text-xs text-ink-muted">
+            <span>Camera paused after 60s inactivity to save resources.</span>
+            <Button
+              type="button"
+              variant="primary"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={() => setRestartNonce((n) => n + 1)}
+            >
+              <RefreshCw size={12} />
+              Restart Camera
+            </Button>
+          </div>
         )}
         {errorMsg && (
           <p className="mt-2 rounded-control bg-negative-soft px-3 py-2 text-xs text-negative">{errorMsg}</p>
         )}
 
         <div className="mt-4 flex justify-end">
-          <Button type="button" variant="secondary" className="h-9 px-4 text-xs" onClick={onClose}>
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-9 px-4 text-xs"
+            onClick={() => {
+              void releaseCameraHardware();
+              onClose();
+            }}
+          >
             Close
           </Button>
         </div>
