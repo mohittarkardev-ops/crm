@@ -45,19 +45,26 @@ function getRemarkHistory(r: ExtendedMasterDataRow | null): RemarkHistoryEntry[]
   return [];
 }
 
-function getStaleRemarkDays(r: ExtendedMasterDataRow): number {
+function getNextFollowupAt(r: ExtendedMasterDataRow): string | null {
+  const raw = r.extra_data && typeof r.extra_data === "object" ? (r.extra_data as Record<string, unknown>).next_followup_at : null;
+  return typeof raw === "string" && raw.trim() ? raw : null;
+}
+
+function getNextFollowupDateStr(r: ExtendedMasterDataRow): string | null {
+  const at = getNextFollowupAt(r);
+  return at && at.length >= 10 ? at.slice(0, 10) : null;
+}
+
+function getStaleRemarkDays(r: ExtendedMasterDataRow, todayStr?: string): number {
   if ((r.renewal_status ?? "New").trim().toLowerCase() === "lost") return 0;
+  const fDate = getNextFollowupDateStr(r);
+  if (todayStr && fDate && fDate > todayStr) return 0;
   const history = getRemarkHistory(r);
   if (history.length === 0) return 0;
   const latest = history[history.length - 1];
   const ts = new Date(latest.created_at).getTime();
   if (Number.isNaN(ts)) return 0;
   return Math.max(0, Math.floor((Date.now() - ts) / (1000 * 60 * 60 * 24)));
-}
-
-function getNextFollowupAt(r: ExtendedMasterDataRow): string | null {
-  const raw = r.extra_data && typeof r.extra_data === "object" ? (r.extra_data as Record<string, unknown>).next_followup_at : null;
-  return typeof raw === "string" && raw.trim() ? raw : null;
 }
 
 const ALLOWED_LEAD_STATUSES = ["new", "interested", "re follow up", "lost"];
@@ -81,6 +88,7 @@ const STATUS_FILTER_OPTIONS = [
 
 const QUICK_TABS = [
   { key: "today", label: "Today Due" },
+  { key: "today_followups", label: "Today Follow-ups" },
   { key: "stale4d", label: "Follow-up >4d" },
 ];
 
@@ -134,15 +142,37 @@ export function LeadsClient({
 
   const today = todayIST();
 
-  const stale4dCount = useMemo(() => rows.filter((r) => getStaleRemarkDays(r) > 4).length, [rows]);
+  const stale4dCount = useMemo(() => rows.filter((r) => getStaleRemarkDays(r, today) > 4).length, [rows, today]);
+  const todayFollowupCount = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          (r.renewal_status ?? "New").trim().toLowerCase() !== "lost" &&
+          getNextFollowupDateStr(r) === today,
+      ).length,
+    [rows, today],
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
+      const fDate = getNextFollowupDateStr(r);
+      const isLost = (r.renewal_status ?? "New").trim().toLowerCase() === "lost";
       if (tab === "today" && r.insurance_due_date !== today) return false;
-      if (tab === "stale4d" && getStaleRemarkDays(r) <= 4) return false;
+      if (tab === "today_followups" && (isLost || fDate !== today)) return false;
+      if (tab === "stale4d" && getStaleRemarkDays(r, today) <= 4) return false;
       if (tab === "hot" && !r.is_hot && (r.renewal_status ?? "").toLowerCase() !== "hot") return false;
-      if (tab !== "all" && tab !== "today" && tab !== "hot" && tab !== "stale4d") {
+      if (tab === "re follow up") {
+        if ((r.renewal_status ?? "New").toLowerCase() !== "re follow up") return false;
+        // Hide upcoming future scheduled follow-ups today; they appear on their scheduled day
+        if (fDate && fDate > today) return false;
+      } else if (
+        tab !== "all" &&
+        tab !== "today" &&
+        tab !== "today_followups" &&
+        tab !== "hot" &&
+        tab !== "stale4d"
+      ) {
         if ((r.renewal_status ?? "New").toLowerCase() !== tab) return false;
       }
       if (dueFrom && (!r.insurance_due_date || r.insurance_due_date < dueFrom)) return false;
@@ -367,6 +397,11 @@ export function LeadsClient({
               )}
             >
               {t.label}
+              {t.key === "today_followups" && todayFollowupCount > 0 && (
+                <span className="ml-1.5 rounded-full bg-surface-strong px-1.5 py-0.5 text-[10px] font-bold text-ink">
+                  {todayFollowupCount}
+                </span>
+              )}
               {t.key === "stale4d" && stale4dCount > 0 && (
                 <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                   {stale4dCount}
@@ -448,7 +483,7 @@ export function LeadsClient({
                 </tr>
               ) : (
                 paginated.map((r) => {
-                  const staleDays = getStaleRemarkDays(r);
+                  const staleDays = getStaleRemarkDays(r, today);
                   const isStale = staleDays > 4;
                   const nextFollowup = getNextFollowupAt(r);
                   return (
