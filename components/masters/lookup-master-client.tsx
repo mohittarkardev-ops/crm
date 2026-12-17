@@ -9,9 +9,22 @@ import { Chip } from "@/components/ui/chip";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { CONTROL } from "@/components/ui/field";
 import { toast } from "@/components/ui/toaster";
-import { deleteMasterLookup, saveMasterLookup } from "@/lib/actions/masters";
+import { bulkDeleteMasterLookups, deleteMasterLookup, saveMasterLookup } from "@/lib/actions/masters";
+import { exportMasterSheet, MasterBulkActions, useMasterSelection } from "@/components/masters/master-bulk-tools";
 import { cn } from "@/lib/cn";
-import type { MasterLookupRow, MasterLookupType } from "@/lib/data/masters";
+import type { MasterLookupRow, MasterLookupSlug, MasterLookupType } from "@/lib/data/masters";
+
+const TYPE_TO_SLUG: Record<MasterLookupType, MasterLookupSlug> = {
+  fuel_type: "fuel-type",
+  gst: "gst",
+  discount: "discount",
+  addon: "addon",
+  policy_coverage: "policy-coverage",
+  ncb: "ncb",
+  motor_policy_type: "policy-type",
+  insurance_type: "insurance-type",
+  lead_status: "status",
+};
 
 export function LookupMasterClient({
   masterType,
@@ -50,6 +63,7 @@ export function LookupMasterClient({
   const [desc, setDesc] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -122,6 +136,37 @@ export function LookupMasterClient({
     toast(res.message ?? "Deleted.");
   }
 
+  const sel = useMasterSelection(filtered, filtered);
+
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    const res = await bulkDeleteMasterLookups(Array.from(sel.selectedIds), TYPE_TO_SLUG[masterType]);
+    setBulkDeleting(false);
+    if (!res.ok) {
+      toast(res.error ?? "Bulk delete failed.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => !sel.selectedIds.has(r.id)));
+    sel.clearSelection();
+    toast(res.message ?? "Deleted.");
+  }
+
+  function handleExport() {
+    const source = sel.selectedIds.size > 0 ? filtered.filter((r) => sel.selectedIds.has(r.id)) : filtered;
+    exportMasterSheet(
+      source.map((r) => ({
+        Name: r.name,
+        Code: r.code ?? "",
+        ...(hasNumeric ? { [numericLabel ?? "Value"]: r.numeric_value ?? "" } : {}),
+        Description: r.description ?? "",
+        Active: r.is_active ? "Yes" : "No",
+      })),
+      `${TYPE_TO_SLUG[masterType]}-master`,
+      title,
+    );
+    toast(`Exported ${source.length} ${title.toLowerCase()} record(s).`);
+  }
+
   return (
     <div className="space-y-4">
       <Card>
@@ -153,15 +198,37 @@ export function LookupMasterClient({
               className={cn(CONTROL, "h-9 pl-8 text-xs")}
             />
           </div>
-          <span className="text-xs text-ink-muted tabular-nums">
-            {filtered.length} {filtered.length === 1 ? "entry" : "entries"}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <MasterBulkActions
+              canManage={canManage}
+              selectedCount={sel.selectedIds.size}
+              filteredCount={filtered.length}
+              onSelectAllFiltered={sel.selectAllFiltered}
+              onClearSelection={sel.clearSelection}
+              onBulkDelete={handleBulkDelete}
+              onExport={handleExport}
+              deleting={bulkDeleting}
+            />
+            <span className="text-xs text-ink-muted tabular-nums">
+              {filtered.length} {filtered.length === 1 ? "entry" : "entries"}
+            </span>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-divider text-ink-muted">
+                {canManage && (
+                  <th className="py-2.5 pr-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={sel.allVisibleSelected}
+                      onChange={sel.toggleVisible}
+                      aria-label="Select all visible"
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 pr-4 font-medium w-12">#</th>
                 <th className="py-2.5 pr-4 font-medium">Name</th>
                 <th className="py-2.5 pr-4 font-medium">Code</th>
@@ -173,13 +240,23 @@ export function LookupMasterClient({
             <tbody className="divide-y divide-divider/60">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={hasNumeric ? 6 : 5} className="py-8 text-center text-ink-muted">
+                  <td colSpan={(hasNumeric ? 6 : 5) + (canManage ? 1 : 0)} className="py-8 text-center text-ink-muted">
                     No entries found.
                   </td>
                 </tr>
               ) : (
                 filtered.map((row, idx) => (
                   <tr key={row.id} className="hover:bg-surface-muted/40 transition-colors">
+                    {canManage && (
+                      <td className="py-2.5 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={sel.selectedIds.has(row.id)}
+                          onChange={() => sel.toggleOne(row.id)}
+                          aria-label={`Select ${row.name}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-2.5 pr-4 tabular-nums text-ink-faint">{idx + 1}</td>
                     <td className="py-2.5 pr-4 font-semibold text-ink">{row.name}</td>
                     <td className="py-2.5 pr-4 font-mono text-[11px] text-ink-muted">{row.code || "—"}</td>

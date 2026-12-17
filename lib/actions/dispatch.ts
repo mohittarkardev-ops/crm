@@ -9,7 +9,7 @@ import {
   DISPATCH_STATUS_LABELS,
   type DispatchHistoryEntry,
   type DispatchStatus,
-} from "@/lib/data/dispatch";
+} from "@/lib/dispatch-constants";
 import { can } from "@/lib/rbac/permissions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -10,7 +10,8 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { CONTROL } from "@/components/ui/field";
 import { toast } from "@/components/ui/toaster";
-import { deleteMasterAddonPlan, saveMasterAddonPlan } from "@/lib/actions/masters";
+import { bulkDeleteMasterAddonPlans, deleteMasterAddonPlan, saveMasterAddonPlan } from "@/lib/actions/masters";
+import { exportMasterSheet, MasterBulkActions, useMasterSelection } from "@/components/masters/master-bulk-tools";
 import { cn } from "@/lib/cn";
 import type { MasterAddonPlanRow } from "@/lib/data/masters";
 
@@ -41,6 +42,7 @@ export function AddonPlanMasterClient({
   const [description, setDescription] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [addonFilter, setAddonFilter] = useState("");
 
   const allOptions = useMemo(() => {
@@ -142,6 +144,39 @@ export function AddonPlanMasterClient({
     toast(res.message ?? "Deleted.");
   }
 
+  const sel = useMasterSelection(filtered, filtered);
+
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    const ids = Array.from(sel.selectedIds);
+    const res = await bulkDeleteMasterAddonPlans(ids);
+    setBulkDeleting(false);
+    if (!res.ok) {
+      toast(res.error ?? "Bulk delete failed.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => !sel.selectedIds.has(r.id)));
+    sel.clearSelection();
+    toast(res.message ?? "Deleted.");
+  }
+
+  function handleExport() {
+    const source = sel.selectedIds.size > 0 ? filtered.filter((r) => sel.selectedIds.has(r.id)) : filtered;
+    exportMasterSheet(
+      source.map((r) => ({
+        Name: r.name,
+        Company: r.insurer_name || "All companies",
+        "Included Coverages": r.addons.join(", "),
+        Rate: r.rate ?? "",
+        Description: r.description ?? "",
+        Active: r.is_active ? "Yes" : "No",
+      })),
+      "addon-plans-master",
+      "AddOn Plans",
+    );
+    toast(`Exported ${source.length} AddOn plan(s).`);
+  }
+
   return (
     <div className="space-y-4">
       <Card>
@@ -175,17 +210,39 @@ export function AddonPlanMasterClient({
               className={cn(CONTROL, "h-9 pl-8 text-xs")}
             />
           </div>
-          <span className="text-xs text-ink-muted tabular-nums">{filtered.length} plans</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <MasterBulkActions
+              canManage={canManage}
+              selectedCount={sel.selectedIds.size}
+              filteredCount={filtered.length}
+              onSelectAllFiltered={sel.selectAllFiltered}
+              onClearSelection={sel.clearSelection}
+              onBulkDelete={handleBulkDelete}
+              onExport={handleExport}
+              deleting={bulkDeleting}
+            />
+            <span className="text-xs text-ink-muted tabular-nums">{filtered.length} plans</span>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-divider text-ink-muted">
+                {canManage && (
+                  <th className="py-2.5 pr-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={sel.allVisibleSelected}
+                      onChange={sel.toggleVisible}
+                      aria-label="Select all visible"
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 pr-4 font-medium w-10">#</th>
                 <th className="py-2.5 pr-4 font-medium">Plan name</th>
                 <th className="py-2.5 pr-4 font-medium">Company</th>
-                <th className="py-2.5 pr-4 font-medium">Included AddOns</th>
+                <th className="py-2.5 pr-4 font-medium">Included Coverages</th>
                 <th className="py-2.5 pr-4 font-medium text-right">Rate</th>
                 <th className="py-2.5 pr-4 font-medium">Status</th>
                 {canManage && <th className="py-2.5 text-right font-medium">Actions</th>}
@@ -194,13 +251,23 @@ export function AddonPlanMasterClient({
             <tbody className="divide-y divide-divider/60">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-ink-muted">
+                  <td colSpan={canManage ? 8 : 6} className="py-8 text-center text-ink-muted">
                     No AddOn plans created yet.
                   </td>
                 </tr>
               ) : (
                 filtered.map((row, idx) => (
                   <tr key={row.id} className="hover:bg-surface-muted/40 transition-colors">
+                    {canManage && (
+                      <td className="py-2.5 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={sel.selectedIds.has(row.id)}
+                          onChange={() => sel.toggleOne(row.id)}
+                          aria-label={`Select ${row.name}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-2.5 pr-4 tabular-nums text-ink-faint">{idx + 1}</td>
                     <td className="py-2.5 pr-4 font-semibold text-ink">{row.name}</td>
                     <td className="py-2.5 pr-4 text-ink-muted">{row.insurer_name || "All companies"}</td>

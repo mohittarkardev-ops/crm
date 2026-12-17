@@ -105,7 +105,7 @@ export function MasterBulkActions({
   onClearSelection: () => void;
   onBulkDelete: () => Promise<void> | void;
   onExport: () => void;
-  onImportRows: (rows: Record<string, unknown>[]) => Promise<void>;
+  onImportRows?: (rows: Record<string, unknown>[]) => Promise<void>;
   deleting?: boolean;
 }) {
   const [importing, setImporting] = useState(false);
@@ -113,7 +113,7 @@ export function MasterBulkActions({
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !onImportRows) return;
     setImporting(true);
     try {
       const buf = await file.arrayBuffer();
@@ -170,7 +170,7 @@ export function MasterBulkActions({
         {selectedCount > 0 ? `Export (${selectedCount})` : "Export"}
       </Button>
 
-      {canManage && (
+      {canManage && onImportRows && (
         <>
           <input
             ref={fileRef}

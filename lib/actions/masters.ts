@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/module-types";
 import { audit, authorize, dbMessage, done, fail, text } from "@/lib/actions/shared";
-import type { CompanyAddress, MasterLookupType } from "@/lib/data/masters";
+import type { CompanyAddress, MasterLookupSlug, MasterLookupType } from "@/lib/data/masters";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -681,7 +681,14 @@ function parseCategoryFlag(raw: string): "2W" | "4W" | "CW" {
 }
 
 async function bulkDeleteFromTable(
-  table: "master_cities" | "master_companies" | "master_manufacturers" | "vehicle_catalog",
+  table:
+    | "master_cities"
+    | "master_companies"
+    | "master_manufacturers"
+    | "vehicle_catalog"
+    | "master_addon_plans"
+    | "master_lookups"
+    | "master_data",
   ids: string[],
   auditAction: string,
   path: string,
@@ -715,6 +722,23 @@ export async function bulkDeleteMasterManufacturers(ids: string[]): Promise<Acti
 
 export async function bulkDeleteMasterModels(ids: string[]): Promise<ActionState> {
   return bulkDeleteFromTable("vehicle_catalog", ids, "vehicle_catalog.bulk_delete", "/masters/model-variant");
+}
+
+export async function bulkDeleteMasterAddonPlans(ids: string[]): Promise<ActionState> {
+  return bulkDeleteFromTable("master_addon_plans", ids, "master_addon_plan.bulk_delete", "/masters/addon-plan");
+}
+
+export async function bulkDeleteMasterLookups(ids: string[], slug: MasterLookupSlug): Promise<ActionState> {
+  return bulkDeleteFromTable("master_lookups", ids, "master_lookup.bulk_delete", `/masters/${slug}`);
+}
+
+export async function bulkDeleteMasterData(ids: string[]): Promise<ActionState> {
+  const res = await bulkDeleteFromTable("master_data", ids, "master_data.bulk_delete", "/masters/data");
+  if (res.ok) {
+    revalidatePath("/leads");
+    revalidatePath("/allocation");
+  }
+  return res;
 }
 
 export async function importMasterCities(

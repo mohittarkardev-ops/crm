@@ -1,6 +1,6 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import type { PostageDispatchRow } from "@/lib/data/dispatch";
+import type { PostageDispatchRow } from "@/lib/dispatch-constants";
 
 function fmtDateShort(iso?: string | null): string {
   if (!iso) return "—";

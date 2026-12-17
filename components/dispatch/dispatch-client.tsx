@@ -37,7 +37,7 @@ import {
   INDIA_POST_SERVICES,
   type DispatchStatus,
   type PostageDispatchRow,
-} from "@/lib/data/dispatch";
+} from "@/lib/dispatch-constants";
 import { todayIST } from "@/lib/dates";
 import {
   generateCoverLettersPdf,

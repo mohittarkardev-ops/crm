@@ -14,7 +14,8 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { CONTROL } from "@/components/ui/field";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { toast } from "@/components/ui/toaster";
-import { deleteMasterDataRecord, importMasterDataRows, saveMasterDataRecord } from "@/lib/actions/masters";
+import { bulkDeleteMasterData, deleteMasterDataRecord, importMasterDataRows, saveMasterDataRecord } from "@/lib/actions/masters";
+import { exportMasterSheet, MasterBulkActions, useMasterSelection } from "@/components/masters/master-bulk-tools";
 import { cn } from "@/lib/cn";
 import type { MasterDataRow, MasterDropdownBundle, MasterModelVariantRow } from "@/lib/data/masters";
 import { formatDate, formatINR } from "@/lib/format";
@@ -44,6 +45,7 @@ export function MasterDataClient({
 
   const [modalOpen, setModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [form, setForm] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -68,6 +70,12 @@ export function MasterDataClient({
       );
     });
   }, [rows, query, cityFilter, hotOnly]);
+
+  const visibleRows = useMemo(
+    () => filtered.slice((page - 1) * pageSize, page * pageSize),
+    [filtered, page, pageSize],
+  );
+  const sel = useMasterSelection(filtered, visibleRows);
 
   const modelOptions = useMemo(() => {
     const mfg = String(form.manufacturer_name ?? "").trim().toLowerCase();
@@ -161,11 +169,23 @@ export function MasterDataClient({
     }
   }
 
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    const res = await bulkDeleteMasterData(Array.from(sel.selectedIds));
+    setBulkDeleting(false);
+    if (!res.ok) {
+      toast(res.error ?? "Bulk delete failed.", "error");
+      return;
+    }
+    setRows((prev) => prev.filter((r) => !sel.selectedIds.has(r.id)));
+    sel.clearSelection();
+    toast(res.message ?? "Deleted.");
+  }
+
   function handleExportCsv() {
-    const ws = XLSX.utils.json_to_sheet(filtered);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "MasterData");
-    XLSX.writeFile(wb, `master-data-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const source = sel.selectedIds.size > 0 ? filtered.filter((r) => sel.selectedIds.has(r.id)) : filtered;
+    exportMasterSheet(source as unknown as Record<string, unknown>[], "master-data", "MasterData");
+    toast(`Exported ${source.length} master data record(s).`);
   }
 
   return (
@@ -259,15 +279,37 @@ export function MasterDataClient({
             </button>
           </div>
 
-          <span className="text-xs text-ink-muted tabular-nums">
-            {filtered.length} of {rows.length} records
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <MasterBulkActions
+              canManage={canManage}
+              selectedCount={sel.selectedIds.size}
+              filteredCount={filtered.length}
+              onSelectAllFiltered={sel.selectAllFiltered}
+              onClearSelection={sel.clearSelection}
+              onBulkDelete={handleBulkDelete}
+              onExport={handleExportCsv}
+              deleting={bulkDeleting}
+            />
+            <span className="text-xs text-ink-muted tabular-nums">
+              {filtered.length} of {rows.length} records
+            </span>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-divider text-ink-muted whitespace-nowrap">
+                {canManage && (
+                  <th className="py-2.5 pr-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={sel.allVisibleSelected}
+                      onChange={sel.toggleVisible}
+                      aria-label="Select all visible"
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 pr-4 font-medium">Reg. No</th>
                 <th className="py-2.5 pr-4 font-medium">Owner</th>
                 <th className="py-2.5 pr-4 font-medium">Contact</th>
@@ -286,13 +328,23 @@ export function MasterDataClient({
             <tbody className="divide-y divide-divider/60">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-10 text-center text-ink-muted">
+                  <td colSpan={canManage ? 14 : 12} className="py-10 text-center text-ink-muted">
                     No master data records found. Click &ldquo;Import CSV / Excel&rdquo; to upload your 46-column sheet.
                   </td>
                 </tr>
               ) : (
-                filtered.slice((page - 1) * pageSize, page * pageSize).map((row) => (
+                visibleRows.map((row) => (
                   <tr key={row.id} className="hover:bg-surface-muted/40 transition-colors whitespace-nowrap">
+                    {canManage && (
+                      <td className="py-2.5 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={sel.selectedIds.has(row.id)}
+                          onChange={() => sel.toggleOne(row.id)}
+                          aria-label={`Select ${row.registration_no}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-2.5 pr-4 font-mono font-bold text-ink">
                       <span className="inline-flex items-center gap-1.5">
                         {row.is_hot && <Flame size={12} className="text-negative" />}
