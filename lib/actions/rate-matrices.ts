@@ -445,6 +445,12 @@ export async function saveLeadQuoteSnapshot(payload: {
   if (!UUID.test(payload.id)) return fail("Invalid lead ID.");
 
   const db = await createClient();
+  const curLead = await db.from("master_data").select("renewal_status").eq("id", payload.id).maybeSingle();
+  const curStatus = String(curLead.data?.renewal_status ?? "New").trim();
+  const nextStatus =
+    curStatus.toLowerCase() === "new" || curStatus.toLowerCase() === "quote sent" || !curStatus
+      ? "Interested"
+      : curStatus;
   const res = await db
     .from("master_data")
     .update({
@@ -457,7 +463,7 @@ export async function saveLeadQuoteSnapshot(payload: {
       addon_rate: payload.addon_rate,
       gst_percent: payload.gst_percent,
       final_premium: payload.final_premium,
-      renewal_status: "Quote Sent",
+      renewal_status: nextStatus,
       updated_at: new Date().toISOString(),
     })
     .eq("id", payload.id);

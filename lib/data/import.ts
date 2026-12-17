@@ -41,14 +41,6 @@ export async function getImportBatches(): Promise<ImportBatchRecord[]> {
 
 /** Loads custom dynamic fields so they can be mapped or exported. */
 export async function getImportCustomFields(): Promise<{ key: string; label: string }[]> {
-  const db = await createClient();
-  const { data } = await db
-    .from("grid_columns")
-    .select("accessor_key, header_label")
-    .order("position", { ascending: true });
-
-  return (data ?? []).map((c) => ({
-    key: `custom_${c.accessor_key}`,
-    label: `${c.header_label} (Custom)`,
-  }));
+  // Custom fields are stored directly in master_data.extra_data (legacy grid_columns removed).
+  return [];
 }

@@ -89,10 +89,14 @@ export async function unlockClaimPortal(
   const db = createAdminClient();
   if (!db) return { ok: false, error: NO_KEY };
 
-  const [staffRes, insurerRes] = await Promise.all([
+  const [staffRes, insurerExtRes] = await Promise.all([
     db.from("staff_users").select("id, full_name, employee_code").eq("is_active", true).order("full_name"),
-    db.from("insurers").select("id, name, logo_url").order("name"),
+    db.from("insurers").select("id, name, logo_url").eq("is_active", true).order("name"),
   ]);
+  const insurerRes =
+    insurerExtRes.error && /is_active/i.test(insurerExtRes.error.message)
+      ? await db.from("insurers").select("id, name, logo_url").order("name")
+      : insurerExtRes;
   if (staffRes.error) return { ok: false, error: "Could not load the employee list. Please try again." };
 
   let vehicleCatalog: VehicleCatalogEntry[] = EMBEDDED_VEHICLE_CATALOG;
@@ -208,7 +212,19 @@ export async function lookupClaimVehicle(code: string, regInput: string): Promis
         insurance_due_date: string | null;
       };
       const cc = m.cubic_capacity ?? 0;
-      const inferredType = cc > 500 ? "4W" : cc > 0 ? "2W" : null;
+      let inferredType: string | null = cc > 500 ? "4W" : cc > 0 ? "2W" : null;
+      if (!inferredType && m.manufacturer_name && m.model) {
+        const catMatch = await db
+          .from("vehicle_catalog")
+          .select("category")
+          .ilike("make", m.manufacturer_name.trim())
+          .ilike("model", m.model.trim())
+          .limit(1)
+          .maybeSingle();
+        if (catMatch.data?.category) {
+          inferredType = String(catMatch.data.category);
+        }
+      }
       return {
         ok: true,
         state: "known",
@@ -331,6 +347,12 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
     idv = parsedIdv;
   }
 
+  let resolvedCustomerName = customerName;
+  let resolvedMobile = mobile;
+  let resolvedMake = vehicleMake;
+  let resolvedModel = vehicleModel;
+  let resolvedGroup = group;
+
   if (!policyId) {
     const mdKnown = await db
       .from("master_data")
@@ -338,22 +360,21 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
       .eq("registration_no", reg)
       .maybeSingle();
 
-    const effName = customerName || String(mdKnown.data?.owner_name ?? "").trim();
-    const effMobile = mobile || (mdKnown.data?.contact_number ? normalizeMobile(String(mdKnown.data.contact_number)) : null);
-    const effMake = vehicleMake || String(mdKnown.data?.manufacturer_name ?? "").trim();
-    const effModel = vehicleModel || String(mdKnown.data?.model ?? "").trim();
-    const effGroup =
-      VEHICLE_GROUPS.includes(group)
-        ? group
-        : (Number(mdKnown.data?.cubic_capacity ?? 0) > 500 ? "4W" : "2W");
-
-    if (!mdKnown.data) {
-      if (effName.length < 2 || effName.length > 120) fieldErrors.customerName = "Enter the owner's name.";
-      if (!effMobile) fieldErrors.customerMobile = "Enter a valid 10-digit contact number.";
-      if (!VEHICLE_GROUPS.includes(effGroup)) fieldErrors.vehicleGroup = "Choose the vehicle type (2W, 4W or CW).";
-      if (effMake.length < 1 || effMake.length > 80) fieldErrors.vehicleMake = "Enter the vehicle make.";
-      if (effModel.length < 1 || effModel.length > 80) fieldErrors.vehicleModel = "Enter the vehicle model.";
+    resolvedCustomerName = customerName || String(mdKnown.data?.owner_name ?? "").trim();
+    resolvedMobile = mobile || (mdKnown.data?.contact_number ? normalizeMobile(String(mdKnown.data.contact_number)) : null);
+    resolvedMake = vehicleMake || String(mdKnown.data?.manufacturer_name ?? "").trim();
+    resolvedModel = vehicleModel || String(mdKnown.data?.model ?? "").trim();
+    if (!VEHICLE_GROUPS.includes(resolvedGroup) && mdKnown.data) {
+      resolvedGroup = Number(mdKnown.data.cubic_capacity ?? 0) > 500 ? "4W" : "2W";
     }
+
+    if (resolvedCustomerName.length < 2 || resolvedCustomerName.length > 120) {
+      fieldErrors.customerName = "Enter the owner's name.";
+    }
+    if (!resolvedMobile) fieldErrors.customerMobile = "Enter a valid 10-digit contact number.";
+    if (!VEHICLE_GROUPS.includes(resolvedGroup)) fieldErrors.vehicleGroup = "Choose the vehicle type (2W, 4W or CW).";
+    if (resolvedMake.length < 1 || resolvedMake.length > 80) fieldErrors.vehicleMake = "Enter the vehicle make.";
+    if (resolvedModel.length < 1 || resolvedModel.length > 80) fieldErrors.vehicleModel = "Enter the vehicle model.";
   }
 
   if (Object.keys(fieldErrors).length > 0) {
@@ -449,11 +470,11 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
     insurer_name: insurerName,
     due_date: dueDate!,
     saod_due_date: null,
-    customer_name: customerName || null,
-    customer_mobile: mobile || null,
-    vehicle_category: group,
-    vehicle_make: vehicleMake || null,
-    vehicle_model: vehicleModel || null,
+    customer_name: resolvedCustomerName || null,
+    customer_mobile: resolvedMobile || null,
+    vehicle_category: resolvedGroup,
+    vehicle_make: resolvedMake || null,
+    vehicle_model: resolvedModel || null,
     idv: idv,
     customer_pincode: pincode,
     customer_state: customerState,
@@ -637,9 +658,9 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
     }
 
     const recipientName =
-      customerName || (mdRes.data?.owner_name as string | null)?.trim() || userRow?.full_name?.trim() || reg;
+      resolvedCustomerName || (mdRes.data?.owner_name as string | null)?.trim() || userRow?.full_name?.trim() || reg;
     const recipientMobile =
-      mobile || (mdRes.data?.contact_number as string | null)?.trim() || userRow?.mobile_number?.trim() || null;
+      resolvedMobile || (mdRes.data?.contact_number as string | null)?.trim() || userRow?.mobile_number?.trim() || null;
     const shippingAddress =
       (mdRes.data?.permanent_address as string | null)?.trim() || userRow?.address?.trim() || null;
     const shippingCity = (mdRes.data?.city as string | null)?.trim() || userRow?.city?.trim() || null;
@@ -656,7 +677,7 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
       registration_no: reg,
       policy_number: policyNumber,
       insurer_name: insurerName,
-      vehicle_label: [vehicleMake, vehicleModel].filter(Boolean).join(" · ") || null,
+      vehicle_label: [resolvedMake, resolvedModel].filter(Boolean).join(" · ") || null,
       recipient_name: recipientName,
       recipient_mobile: recipientMobile,
       shipping_address: shippingAddress,

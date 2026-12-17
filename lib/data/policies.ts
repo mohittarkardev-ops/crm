@@ -35,7 +35,7 @@ function clientName(p: PolicyRecord) {
   return user?.full_name ?? user?.mobile_number ?? null;
 }
 
-/** All policies (paged past 1,000 rows up to 10,000). Full scale views use `/data-grid`. */
+/** All policies (paged past 1,000 rows up to 10,000). Master repository lives at `/masters/data`. */
 export async function getPolicies() {
   const db = await createClient();
   const today = todayIST();

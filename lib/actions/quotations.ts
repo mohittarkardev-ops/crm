@@ -220,6 +220,12 @@ export async function saveUnifiedQuotation(
 
   // Sync Lead (master_data) snapshot if linked
   if (payload.lead_id) {
+    const curLead = await db.from("master_data").select("renewal_status").eq("id", payload.lead_id).maybeSingle();
+    const curStatus = String(curLead.data?.renewal_status ?? "New").trim();
+    const nextStatus =
+      curStatus.toLowerCase() === "new" || curStatus.toLowerCase() === "quote sent" || !curStatus
+        ? "Interested"
+        : curStatus;
     await db
       .from("master_data")
       .update({
@@ -232,7 +238,7 @@ export async function saveUnifiedQuotation(
         addon_rate: payload.addon_rate_percent,
         gst_percent: payload.gst_percent,
         final_premium: payload.final_payable_premium,
-        renewal_status: "Quote Sent",
+        renewal_status: nextStatus,
         updated_at: nowIso,
       })
       .eq("id", payload.lead_id);

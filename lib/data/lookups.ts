@@ -3,10 +3,14 @@ import { rowsOf } from "@/lib/data/helpers";
 
 export type InsurerItem = { id: string; name: string; logoUrl: string | null };
 
-/** All insurers from `public.insurers` (alphabetical), including future logo URLs. */
+/** Active insurers from `public.insurers` (alphabetical), including logo URLs. */
 export async function getInsurers(): Promise<InsurerItem[]> {
   const db = await createClient();
-  const res = await db.from("insurers").select("id, name, logo_url").order("name");
+  const ext = await db.from("insurers").select("id, name, logo_url").eq("is_active", true).order("name");
+  const res =
+    ext.error && /is_active/i.test(ext.error.message)
+      ? await db.from("insurers").select("id, name, logo_url").order("name")
+      : ext;
   return rowsOf<{ id: string; name: string; logo_url: string | null }>(res, "Insurers").map((i) => ({
     id: i.id,
     name: i.name,

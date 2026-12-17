@@ -53,7 +53,7 @@ export const MASTER_DATA_IMPORT_FIELDS: TargetFieldDef[] = [
   { key: "addon_rate", label: "AddOn Rate (%)", type: "number" },
   { key: "fix_premium", label: "Fix / Final Premium (₹)", type: "number" },
   { key: "allocated_to_user", label: "Allocated To (Executive)", type: "text" },
-  { key: "renewal_status", label: "Renewal Status", type: "text", hint: "New, Hot, Positive, Quote Sent, Converted, Lost" },
+  { key: "renewal_status", label: "Renewal Status", type: "text", hint: "New, Interested, Re Follow Up, Lost" },
   { key: "remark", label: "Remark / Notes", type: "text" },
   { key: "is_hot", label: "Is Hot (Yes/No)", type: "text" },
 ];

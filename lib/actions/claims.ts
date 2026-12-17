@@ -788,6 +788,40 @@ export async function approveClaim(id: string): Promise<ActionState> {
 
   await audit(db, staff.id, "claim.approve", "claim", id);
   await syncIncentivesForDateSafe(dateIST(claim.created_at), { id: staff.id, name: staff.full_name });
+
+  // Sync newly created/linked policy + user onto postage_dispatches & master_data
+  if (policyId) {
+    try {
+      await db
+        .from("postage_dispatches")
+        .update({
+          policy_id: policyId,
+          ...(policyUserId ? { user_id: policyUserId } : {}),
+          ...(claim.policy_number ? { policy_number: claim.policy_number } : {}),
+          ...(claim.insurer_name ? { insurer_name: claim.insurer_name } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("claim_id", id);
+    } catch {
+      /* non-fatal if postage_dispatches migration hasn't been applied */
+    }
+    try {
+      await db
+        .from("master_data")
+        .update({
+          linked_policy_id: policyId,
+          ...(policyUserId ? { linked_user_id: policyUserId } : {}),
+          ...(claim.policy_number ? { policy_number: claim.policy_number } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("registration_no", claim.vehicle_reg_no);
+    } catch {
+      /* non-fatal */
+    }
+    revalidatePath("/dispatch");
+    revalidatePath("/masters/data");
+  }
+
   if (policyId) {
     revalidatePath("/policies");
     revalidatePath(`/policies/${policyId}`);
@@ -836,6 +870,16 @@ export async function rejectClaim(id: string): Promise<ActionState> {
   if ((updated.data ?? []).length === 0) return fail("This claim was already reviewed or could not be found.");
 
   await audit(db, staff.id, "claim.reject", "claim", id);
+  try {
+    await db
+      .from("postage_dispatches")
+      .delete()
+      .eq("claim_id", id)
+      .eq("dispatch_status", "pending_print");
+    revalidatePath("/dispatch");
+  } catch {
+    /* non-fatal */
+  }
   await syncIncentivesForDateSafe(dateIST(updated.data?.[0]?.created_at as string | undefined), {
     id: staff.id,
     name: staff.full_name,
@@ -880,6 +924,16 @@ export async function deleteClaim(id: string): Promise<ActionState> {
   }
 
   await audit(db, staff.id, "claim.delete", "claim", id);
+  try {
+    await db
+      .from("postage_dispatches")
+      .delete()
+      .eq("claim_id", id)
+      .eq("dispatch_status", "pending_print");
+    revalidatePath("/dispatch");
+  } catch {
+    /* non-fatal */
+  }
   revalidatePath("/claims");
   revalidatePath("/", "layout");
   return done("Rejected claim deleted.");
