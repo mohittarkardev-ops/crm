@@ -2,13 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActionState } from "@/lib/module-types";
-import { audit, checkFile, dbMessage, done, fail, NOT_ALLOWED, NOT_STAFF, storeDocument } from "@/lib/actions/shared";
+import { audit, dbMessage, done, fail, NOT_ALLOWED, NOT_STAFF } from "@/lib/actions/shared";
 import { getStaff } from "@/lib/auth";
 import {
   DISPATCH_STATUS_LABELS,
-  isPaymentProofDocType,
   isValidStatusTransition,
   type DispatchHistoryEntry,
   type DispatchStatus,
@@ -317,125 +315,4 @@ export async function createManualDispatch(payload: {
   if (res.error) return fail(dbMessage(res.error));
   revalidatePath("/dispatch");
   return done(`Dispatch ${trackingCode} queued for printing.`);
-}
-
-/**
- * Allows Back Office (Printing & Dispatch) staff to upload the actual printable Policy Document
- * when a claim was submitted on a non-Online payment mode without a policy copy attached.
- */
-export async function uploadDispatchPolicyDocument(formData: FormData): Promise<ActionState> {
-  const { staff } = await getStaff();
-  if (!staff) return fail(NOT_STAFF);
-  if (!can(staff, "claims.view") && !can(staff, "policies.edit") && !can(staff, "masters.manage")) {
-    return fail(NOT_ALLOWED);
-  }
-
-  const dispatchId = String(formData.get("dispatch_id") ?? "").trim();
-  if (!UUID.test(dispatchId)) return fail("Invalid dispatch record ID.");
-
-  const fileCheck = checkFile(formData.get("document"));
-  if (fileCheck.error) return fail(fileCheck.error);
-  if (!fileCheck.file) return fail("Choose a PDF, JPG, PNG, or WebP policy document.");
-  const file = fileCheck.file;
-
-  const db = await createClient();
-  const writer = createAdminClient() ?? db;
-
-  const rowRes = await writer
-    .from("postage_dispatches")
-    .select("id, claim_id, policy_id, user_id, registration_no, dispatch_status, remarks, status_history")
-    .eq("id", dispatchId)
-    .maybeSingle();
-  if (rowRes.error) return fail(dbMessage(rowRes.error));
-  if (!rowRes.data) return fail("Dispatch record not found.");
-
-  const dispatch = rowRes.data as {
-    id: string;
-    claim_id: string | null;
-    policy_id: string | null;
-    user_id: string | null;
-    registration_no: string;
-    dispatch_status: DispatchStatus;
-    remarks: string | null;
-    status_history: DispatchHistoryEntry[] | null;
-  };
-
-  const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "policy-document";
-  const nowIso = new Date().toISOString();
-  let storedPath: string;
-
-  if (dispatch.user_id && dispatch.policy_id) {
-    const err = await storeDocument(writer, {
-      userId: dispatch.user_id,
-      policyId: dispatch.policy_id,
-      file,
-      type: "Policy copy",
-    });
-    if (err) return fail(`Could not upload policy document: ${err}`);
-
-    const latestDoc = await writer
-      .from("policy_documents")
-      .select("file_path")
-      .eq("policy_id", dispatch.policy_id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    storedPath = (latestDoc.data?.file_path as string | undefined) ?? `${dispatch.user_id}/${dispatch.policy_id}/${safeName}`;
-  } else {
-    const prefix = dispatch.claim_id ? `claims/${dispatch.claim_id}/policy-doc` : `dispatch/${dispatch.id}/policy-doc`;
-    storedPath = `${prefix}/${Date.now()}-${safeName}`;
-    const up = await writer.storage
-      .from("DOCUMENTS")
-      .upload(storedPath, file, { contentType: file.type, upsert: false });
-    if (up.error) return fail(`Could not upload policy document: ${up.error.message}`);
-  }
-
-  if (dispatch.claim_id) {
-    const claimRes = await writer
-      .from("claims")
-      .select("document_path, document_type, remarks")
-      .eq("id", dispatch.claim_id)
-      .maybeSingle();
-    if (!claimRes.error && claimRes.data) {
-      const prevPath = claimRes.data.document_path as string | null;
-      const prevType = claimRes.data.document_type as string | null;
-      let nextRemarks = (claimRes.data.remarks as string | null) ?? null;
-      if (prevPath && isPaymentProofDocType(prevType) && !(nextRemarks ?? "").includes(prevPath)) {
-        const tag = `[${prevType || "Payment Proof"}: ${prevPath}]`;
-        nextRemarks = nextRemarks ? `${nextRemarks} · ${tag}` : tag;
-      }
-      const updClaim = await writer
-        .from("claims")
-        .update({
-          document_path: storedPath,
-          document_type: "Policy copy",
-          ...(nextRemarks !== claimRes.data.remarks ? { remarks: nextRemarks } : {}),
-        })
-        .eq("id", dispatch.claim_id);
-      if (updClaim.error) return fail(dbMessage(updClaim.error));
-    }
-  } else {
-    const tag = `[Policy Doc: ${storedPath}]`;
-    const nextRemarks = dispatch.remarks ? `${dispatch.remarks} · ${tag}` : tag;
-    await writer.from("postage_dispatches").update({ remarks: nextRemarks }).eq("id", dispatch.id);
-  }
-
-  const history = Array.isArray(dispatch.status_history) ? [...dispatch.status_history] : [];
-  history.push({
-    status: dispatch.dispatch_status,
-    label: "Policy Document Uploaded",
-    note: "Uploaded from Back Office Printing & Dispatch",
-    timestamp: nowIso,
-    actor: staff.full_name || "Back Office",
-  });
-  await writer
-    .from("postage_dispatches")
-    .update({ status_history: history, updated_at: nowIso })
-    .eq("id", dispatch.id);
-
-  await audit(writer, staff.id, "dispatch.policy_doc_upload", "postage_dispatches", dispatch.id);
-  revalidatePath("/dispatch");
-  revalidatePath("/claims");
-  revalidatePath("/policies");
-  return done(`Policy document uploaded for ${dispatch.registration_no}.`);
 }

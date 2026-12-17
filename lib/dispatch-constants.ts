@@ -43,17 +43,6 @@ export type PostageDispatchRow = {
   claimed_by_name: string | null;
   created_at: string;
   updated_at: string;
-  // Enriched fields joined from linked claims / policies / policy_documents for Back Office
-  vehicle_category?: "2W" | "4W" | "CW" | null;
-  claim_status?: string | null;
-  payment_mode?: string | null;
-  payment_date?: string | null;
-  payment_amount?: number | null;
-  claim_document_path?: string | null;
-  claim_document_type?: string | null;
-  has_policy_doc?: boolean;
-  policy_doc_path?: string | null;
-  payment_proof_paths?: { label: string; path: string }[];
 };
 
 export type PublicDispatchTracking = {
@@ -137,38 +126,3 @@ export const INDIA_POST_SERVICES = [
   "Courier",
   "Hand Delivery",
 ] as const;
-
-export function isPaymentProofDocType(docType?: string | null): boolean {
-  return Boolean(docType && /(proof|cheque front|cheque back)/i.test(docType));
-}
-
-export function extractClaimProofPaths(
-  remarks?: string | null,
-  fallbackPath?: string | null,
-  fallbackType?: string | null,
-): { label: string; path: string }[] {
-  const out: { label: string; path: string }[] = [];
-  if (remarks) {
-    for (const m of remarks.matchAll(/\[([^\]]+)\]/g)) {
-      for (const p of m[1].split("|")) {
-        const idx = p.indexOf(":");
-        if (idx === -1) continue;
-        const label = p.slice(0, idx).trim();
-        const path = p.slice(idx + 1).trim();
-        if (path.startsWith("claims/") && /(proof|cheque)/i.test(label)) {
-          out.push({ label, path });
-        }
-      }
-    }
-  }
-  if (out.length === 0 && fallbackPath && isPaymentProofDocType(fallbackType)) {
-    out.push({ label: fallbackType || "Payment Proof", path: fallbackPath });
-  }
-  return out;
-}
-
-export function extractDispatchPolicyDocPath(remarks?: string | null): string | null {
-  if (!remarks) return null;
-  const m = remarks.match(/\[Policy Doc:\s*([^\]|]+)\]/i);
-  return m?.[1]?.trim() || null;
-}

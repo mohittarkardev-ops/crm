@@ -102,6 +102,17 @@ export const MODULES = [
     ],
   },
   {
+    key: "backoffice",
+    label: "Back Office",
+    permissions: [
+      { key: "backoffice.view", label: "Open Back Office queue & payment status" },
+      { key: "backoffice.view_2w", label: "Back Office: View Two-Wheeler (2W) queue" },
+      { key: "backoffice.view_4w", label: "Back Office: View Four-Wheeler (4W) queue" },
+      { key: "backoffice.view_cw", label: "Back Office: View Commercial Vehicle (CW) queue" },
+      { key: "backoffice.upload_doc", label: "Back Office: Upload missing policy document (non-Online claims)" },
+    ],
+  },
+  {
     key: "incentives",
     label: "Incentives",
     permissions: [

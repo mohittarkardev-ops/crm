@@ -7,11 +7,8 @@ import {
   Camera,
   CheckCircle2,
   Copy,
-  Download,
   ExternalLink,
-  FileCheck2,
   FileText,
-  FileWarning,
   MapPin,
   MessageCircle,
   Package,
@@ -20,7 +17,6 @@ import {
   ScanBarcode,
   Search,
   Truck,
-  Upload,
   X,
 } from "lucide-react";
 import { BarcodeScannerModal } from "@/components/dispatch/barcode-scanner-modal";
@@ -38,7 +34,6 @@ import {
   createManualDispatch,
   updateDispatchAddress,
   updateDispatchTracking,
-  uploadDispatchPolicyDocument,
 } from "@/lib/actions/dispatch";
 import { cn } from "@/lib/cn";
 import {
@@ -50,13 +45,11 @@ import {
 } from "@/lib/dispatch-constants";
 import { playScanBeep } from "@/lib/barcode";
 import { todayIST } from "@/lib/dates";
-import { formatDate, formatINR } from "@/lib/format";
 import {
   generateCoverLettersPdf,
   generateDispatchLabelsPdf,
   generateDispatchManifestPdf,
 } from "@/lib/pdf/dispatch-pdf";
-import type { VehicleCategory } from "@/lib/vehicle-catalog";
 
 const STAGE_TABS: { key: "all" | DispatchStatus; label: string }[] = [
   { key: "all", label: "All" },
@@ -101,47 +94,20 @@ function fmtDateTime(iso?: string | null): string {
   }).format(d);
 }
 
-function claimStatusTone(s?: string | null): "neutral" | "positive" | "warning" | "negative" {
-  switch ((s ?? "").toLowerCase()) {
-    case "approved":
-      return "positive";
-    case "pending":
-      return "warning";
-    case "rejected":
-      return "negative";
-    default:
-      return "neutral";
-  }
-}
-
-export function DispatchClient({
-  initialRows,
-  canUploadDoc = true,
-  canViewPaymentAmount = true,
-}: {
-  initialRows: PostageDispatchRow[];
-  canUploadDoc?: boolean;
-  canViewPaymentAmount?: boolean;
-}) {
+export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRow[] }) {
   const router = useRouter();
   const [rows, setRows] = useState<PostageDispatchRow[]>(initialRows);
   useEffect(() => {
     setRows(initialRows);
   }, [initialRows]);
 
-  const [categoryFilter, setCategoryFilter] = useState<"all" | VehicleCategory>("all");
   const [stageTab, setStageTab] = useState<"all" | DispatchStatus>("all");
   const [serviceFilter, setServiceFilter] = useState("");
-  const [docFilter, setDocFilter] = useState<"all" | "ready_doc" | "missing_doc">("all");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-
-  // Back-office Policy Document Upload modal state
-  const [docUploadRow, setDocUploadRow] = useState<PostageDispatchRow | null>(null);
-  const [docFile, setDocFile] = useState<File | null>(null);
 
   // Fast Barcode Scan state (Handheld USB/BT scanner + Integrated Camera)
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -181,63 +147,21 @@ export function DispatchClient({
 
   useEffect(() => {
     setPage(1);
-  }, [categoryFilter, stageTab, serviceFilter, docFilter, query]);
+  }, [stageTab, serviceFilter, query]);
 
-  const categoryStats = useMemo(() => {
-    const emptyBucket = () => ({
-      total: 0,
-      pending_print: 0,
-      printed_or_packed: 0,
-      dispatched: 0,
-      missing_doc: 0,
-    });
-    const map: Record<"all" | VehicleCategory, ReturnType<typeof emptyBucket>> = {
-      all: emptyBucket(),
-      "2W": emptyBucket(),
-      "4W": emptyBucket(),
-      CW: emptyBucket(),
-    };
+  const counts = useMemo(() => {
+    const map: Record<string, number> = { all: rows.length };
     for (const r of rows) {
-      const cat = r.vehicle_category;
-      const targets: ("all" | VehicleCategory)[] = cat ? ["all", cat] : ["all"];
-      for (const k of targets) {
-        const b = map[k];
-        b.total += 1;
-        if (r.dispatch_status === "pending_print") b.pending_print += 1;
-        if (r.dispatch_status === "printed" || r.dispatch_status === "packed") b.printed_or_packed += 1;
-        if (
-          r.dispatch_status === "dispatched" ||
-          r.dispatch_status === "in_transit" ||
-          r.dispatch_status === "delivered"
-        ) {
-          b.dispatched += 1;
-        }
-        if (!r.has_policy_doc) b.missing_doc += 1;
-      }
+      map[r.dispatch_status] = (map[r.dispatch_status] || 0) + 1;
     }
     return map;
   }, [rows]);
 
-  const categoryRows = useMemo(
-    () => (categoryFilter === "all" ? rows : rows.filter((r) => r.vehicle_category === categoryFilter)),
-    [rows, categoryFilter],
-  );
-
-  const counts = useMemo(() => {
-    const map: Record<string, number> = { all: categoryRows.length };
-    for (const r of categoryRows) {
-      map[r.dispatch_status] = (map[r.dispatch_status] || 0) + 1;
-    }
-    return map;
-  }, [categoryRows]);
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return categoryRows.filter((r) => {
+    return rows.filter((r) => {
       if (stageTab !== "all" && r.dispatch_status !== stageTab) return false;
       if (serviceFilter && r.service_type !== serviceFilter) return false;
-      if (docFilter === "ready_doc" && !r.has_policy_doc) return false;
-      if (docFilter === "missing_doc" && r.has_policy_doc) return false;
       if (!q) return true;
       return (
         r.registration_no.toLowerCase().includes(q) ||
@@ -246,11 +170,10 @@ export function DispatchClient({
         r.recipient_name.toLowerCase().includes(q) ||
         (r.recipient_mobile ?? "").toLowerCase().includes(q) ||
         (r.shipping_pincode ?? "").toLowerCase().includes(q) ||
-        (r.policy_number ?? "").toLowerCase().includes(q) ||
-        (r.payment_mode ?? "").toLowerCase().includes(q)
+        (r.policy_number ?? "").toLowerCase().includes(q)
       );
     });
-  }, [categoryRows, stageTab, serviceFilter, docFilter, query]);
+  }, [rows, stageTab, serviceFilter, query]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -521,28 +444,6 @@ export function DispatchClient({
     return digits.length === 10 ? `https://wa.me/91${digits}?text=${text}` : `https://wa.me/?text=${text}`;
   }
 
-  async function handleUploadPolicyDoc(e: React.FormEvent) {
-    e.preventDefault();
-    if (!docUploadRow || !docFile) {
-      toast("Select a PDF, JPG, PNG, or WebP policy document.", "error");
-      return;
-    }
-    setBusy(true);
-    const fd = new FormData();
-    fd.set("dispatch_id", docUploadRow.id);
-    fd.set("document", docFile);
-    const res = await uploadDispatchPolicyDocument(fd);
-    setBusy(false);
-    if (!res.ok) {
-      toast(res.error ?? "Failed to upload policy document.", "error");
-      return;
-    }
-    toast(res.message ?? "Policy document uploaded.");
-    setDocUploadRow(null);
-    setDocFile(null);
-    router.refresh();
-  }
-
   return (
     <div className="space-y-4">
       <Card>
@@ -696,62 +597,6 @@ export function DispatchClient({
           )}
         </div>
 
-        {/* 2W / 4W / CW Category Print Readiness Overview */}
-        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {(
-            [
-              { key: "all", title: "All Categories", subtitle: "Complete print queue" },
-              { key: "2W", title: "2W · Two-Wheeler", subtitle: "Scooters & bikes" },
-              { key: "4W", title: "4W · Four-Wheeler", subtitle: "Private cars" },
-              { key: "CW", title: "CW · Commercial", subtitle: "Goods & passenger" },
-            ] as const
-          ).map((item) => {
-            const st = categoryStats[item.key];
-            const active = categoryFilter === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setCategoryFilter(active && item.key !== "all" ? "all" : item.key)}
-                className={cn(
-                  "rounded-control border p-3 text-left transition-colors",
-                  active
-                    ? "border-ink bg-surface-muted/70 shadow-sm"
-                    : "border-divider bg-surface hover:bg-surface-muted/40",
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-ink">{item.title}</span>
-                  <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink">
-                    {st.total}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-ink-muted">{item.subtitle}</p>
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span
-                    className={cn(
-                      "rounded px-1.5 py-0.5 font-semibold tabular-nums",
-                      st.pending_print > 0
-                        ? "bg-accent text-ink"
-                        : "bg-surface-muted text-ink-muted",
-                    )}
-                  >
-                    {st.pending_print} Pending Print
-                  </span>
-                  <span className="rounded bg-surface-muted px-1.5 py-0.5 tabular-nums text-ink-muted">
-                    {st.printed_or_packed} Printed/Packed
-                  </span>
-                  {st.missing_doc > 0 && (
-                    <span className="rounded bg-negative/10 px-1.5 py-0.5 font-medium tabular-nums text-negative">
-                      {st.missing_doc} No Doc
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
         {/* Stage Tabs */}
         <div className="mb-4 flex flex-wrap items-center gap-1.5 border-b border-divider pb-3">
           {STAGE_TABS.map((t) => (
@@ -790,26 +635,13 @@ export function DispatchClient({
               />
             </div>
 
-            <div className="w-48">
+            <div className="w-52">
               <CustomSelect
                 value={serviceFilter}
                 onChange={setServiceFilter}
                 options={[
                   { value: "", label: "All postage services" },
                   ...INDIA_POST_SERVICES.map((s) => ({ value: s, label: s })),
-                ]}
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="w-44">
-              <CustomSelect
-                value={docFilter}
-                onChange={(v) => setDocFilter(v as "all" | "ready_doc" | "missing_doc")}
-                options={[
-                  { value: "all", label: "All Policy Docs" },
-                  { value: "ready_doc", label: "Doc Ready to Print" },
-                  { value: "missing_doc", label: "Missing Policy Doc" },
                 ]}
                 className="h-9 text-xs"
               />
@@ -886,11 +718,10 @@ export function DispatchClient({
                 </th>
                 <th className="py-2.5 pr-4 font-medium">Status</th>
                 <th className="py-2.5 pr-4 font-medium">Track Code</th>
-                <th className="py-2.5 pr-4 font-medium">Reg. No &amp; Cat</th>
-                <th className="py-2.5 pr-4 font-medium">Payment &amp; Claim Status</th>
-                <th className="py-2.5 pr-4 font-medium">Policy Print Doc</th>
+                <th className="py-2.5 pr-4 font-medium">Reg. No</th>
                 <th className="py-2.5 pr-4 font-medium">Recipient &amp; Shipping Address</th>
-                <th className="py-2.5 pr-4 font-medium">Service / AWB</th>
+                <th className="py-2.5 pr-4 font-medium">Service</th>
+                <th className="py-2.5 pr-4 font-medium">India Post AWB</th>
                 <th className="py-2.5 pr-4 font-medium">Claimed By</th>
                 <th className="py-2.5 text-right font-medium">Actions</th>
               </tr>
@@ -898,7 +729,7 @@ export function DispatchClient({
             <tbody className="divide-y divide-divider/60">
               {paged.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-10 text-center text-ink-muted">
+                  <td colSpan={9} className="py-10 text-center text-ink-muted">
                     No postage dispatch records match this filter. Claims submitted via /claim appear here automatically.
                   </td>
                 </tr>
@@ -919,121 +750,8 @@ export function DispatchClient({
                       </Chip>
                     </td>
                     <td className="py-2.5 pr-4 font-mono font-semibold text-ink">{r.tracking_code}</td>
-                    <td className="py-2.5 pr-4">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-bold text-ink">{r.registration_no}</span>
-                        {r.vehicle_category && (
-                          <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
-                            {r.vehicle_category}
-                          </span>
-                        )}
-                      </div>
-                      {(r.insurer_name || r.policy_number) && (
-                        <div className="text-[11px] text-ink-muted truncate max-w-[180px]">
-                          {[r.insurer_name, r.policy_number].filter(Boolean).join(" · ")}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-4">
-                      {r.claim_id ? (
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-1.5">
-                            <Chip tone={claimStatusTone(r.claim_status)}>
-                              {r.claim_status
-                                ? r.claim_status.charAt(0).toUpperCase() + r.claim_status.slice(1)
-                                : "Claim"}
-                            </Chip>
-                            {r.payment_mode && (
-                              <span className="text-[11px] font-medium text-ink">{r.payment_mode}</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] tabular-nums text-ink-muted">
-                            {canViewPaymentAmount && typeof r.payment_amount === "number"
-                              ? `${formatINR(r.payment_amount)}${r.payment_date ? ` · ${formatDate(r.payment_date)}` : ""}`
-                              : r.payment_date
-                                ? formatDate(r.payment_date)
-                                : "—"}
-                          </div>
-                          {r.payment_proof_paths && r.payment_proof_paths.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              {r.payment_proof_paths.map((pf, idx) => (
-                                <a
-                                  key={`${pf.path}-${idx}`}
-                                  href={`/claims/${r.claim_id}/document?path=${encodeURIComponent(pf.path)}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-[10px] font-medium text-ink underline hover:text-accent-strong"
-                                >
-                                  {pf.label}
-                                </a>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-ink-muted">Manual dispatch</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-4">
-                      {r.has_policy_doc ? (
-                        <div className="flex items-center gap-1">
-                          <a
-                            href={`/dispatch/${r.id}/document`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open policy PDF/image for printing"
-                            className="inline-flex items-center gap-1 rounded-control border border-divider bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface-muted"
-                          >
-                            <FileCheck2 size={12} className="text-positive" />
-                            View / Print
-                          </a>
-                          <a
-                            href={`/dispatch/${r.id}/document?download=1`}
-                            title="Download policy document"
-                            className="rounded-control p-1 text-ink-muted hover:bg-surface-muted hover:text-ink"
-                          >
-                            <Download size={12} />
-                          </a>
-                          {canUploadDoc && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDocUploadRow(r);
-                                setDocFile(null);
-                              }}
-                              title="Replace policy document"
-                              className="rounded-control p-1 text-ink-muted hover:bg-surface-muted hover:text-ink"
-                            >
-                              <Upload size={12} />
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            title="CSE submitted without policy document"
-                            className="inline-flex items-center gap-1 text-[11px] text-warning"
-                          >
-                            <FileWarning size={12} />
-                            Missing
-                          </span>
-                          {canUploadDoc && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDocUploadRow(r);
-                                setDocFile(null);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-control bg-accent px-2 py-1 text-[11px] font-semibold text-ink hover:brightness-95"
-                            >
-                              <Upload size={11} />
-                              Upload Doc
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-4 max-w-[240px]">
+                    <td className="py-2.5 pr-4 font-mono font-bold text-ink">{r.registration_no}</td>
+                    <td className="py-2.5 pr-4 max-w-[260px]">
                       <div className="flex flex-col">
                         <span className="inline-flex items-center gap-1.5 font-medium text-ink truncate">
                           {r.recipient_name}
@@ -1050,15 +768,13 @@ export function DispatchClient({
                         </span>
                       </div>
                     </td>
-                    <td className="py-2.5 pr-4">
-                      <div className="text-ink-muted">{r.service_type}</div>
-                      <div className="font-mono text-[11px] text-ink">
-                        {r.consignment_no ? (
-                          <span className="font-semibold">{r.consignment_no}</span>
-                        ) : (
-                          <span className="text-ink-faint">AWB pending</span>
-                        )}
-                      </div>
+                    <td className="py-2.5 pr-4 text-ink-muted">{r.service_type}</td>
+                    <td className="py-2.5 pr-4 font-mono text-ink">
+                      {r.consignment_no ? (
+                        <span className="font-semibold">{r.consignment_no}</span>
+                      ) : (
+                        <span className="text-ink-faint">—</span>
+                      )}
                     </td>
                     <td className="py-2.5 pr-4 text-ink-muted">{r.claimed_by_name || "—"}</td>
                     <td className="py-2.5 text-right">
@@ -1458,108 +1174,6 @@ export function DispatchClient({
           </div>
         </div>
       )}
-      {/* Back-Office Upload Policy Document Modal */}
-      {docUploadRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-card border border-divider bg-surface-strong p-5 shadow-card-hover">
-            <div className="mb-4 flex items-center justify-between border-b border-divider pb-3">
-              <div>
-                <h3 className="text-sm font-semibold text-ink">
-                  Upload Policy Document · {docUploadRow.registration_no}
-                </h3>
-                <p className="text-xs text-ink-muted">
-                  Attach the issued policy copy for printing &amp; customer records.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setDocUploadRow(null);
-                  setDocFile(null);
-                }}
-                className="rounded-control p-1 text-ink-muted hover:bg-surface-muted hover:text-ink"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="mb-3 rounded-control border border-divider bg-surface-muted/40 p-3 text-xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Recipient</span>
-                <span className="font-medium text-ink">{docUploadRow.recipient_name}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Category / Claim Status</span>
-                <span className="font-medium text-ink">
-                  {docUploadRow.vehicle_category || "—"} ·{" "}
-                  {docUploadRow.claim_status
-                    ? docUploadRow.claim_status.charAt(0).toUpperCase() + docUploadRow.claim_status.slice(1)
-                    : "Manual"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Payment Mode</span>
-                <span className="font-medium text-ink">
-                  {docUploadRow.payment_mode || "—"}
-                  {canViewPaymentAmount && typeof docUploadRow.payment_amount === "number"
-                    ? ` · ${formatINR(docUploadRow.payment_amount)}`
-                    : ""}
-                </span>
-              </div>
-              {docUploadRow.payment_proof_paths && docUploadRow.payment_proof_paths.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between pt-1 border-t border-divider/60">
-                  <span className="text-ink-muted">CSE Payment Proof</span>
-                  <div className="flex flex-wrap gap-2">
-                    {docUploadRow.payment_proof_paths.map((pf, idx) => (
-                      <a
-                        key={`${pf.path}-${idx}`}
-                        href={`/claims/${docUploadRow.claim_id}/document?path=${encodeURIComponent(pf.path)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-ink underline hover:text-accent-strong"
-                      >
-                        {pf.label}
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <form onSubmit={handleUploadPolicyDoc} className="space-y-3 text-xs">
-              <label className="flex flex-col gap-1.5">
-                <span className="font-medium text-ink-muted">Policy Document (PDF, JPG, PNG, WebP) *</span>
-                <input
-                  type="file"
-                  required
-                  accept="application/pdf,image/jpeg,image/png,image/webp"
-                  onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
-                  className={cn(CONTROL, "py-1.5 text-xs")}
-                />
-              </label>
-
-              <div className="flex justify-end gap-2 border-t border-divider pt-3">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-9 px-3"
-                  onClick={() => {
-                    setDocUploadRow(null);
-                    setDocFile(null);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" className="h-9 px-4" loading={busy} disabled={!docFile}>
-                  <Upload size={14} />
-                  {docUploadRow.has_policy_doc ? "Replace Policy Doc" : "Upload Policy Doc"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       <BarcodeScannerModal
         open={scannerMode !== null}
         title={scannerMode === "awb" ? "Scan India Post AWB Barcode" : "Scan Dispatch / AWB Barcode"}
