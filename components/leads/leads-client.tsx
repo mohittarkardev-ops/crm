@@ -70,15 +70,18 @@ import {
   type DiscountRule,
 } from "@/lib/quote-calculator";
 
-const STATUS_TABS = [
-  { key: "all", label: "All" },
+const STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "new", label: "New" },
+  { value: "hot", label: "Hot" },
+  { value: "interested", label: "Interested" },
+  { value: "re follow up", label: "Re Follow Up" },
+  { value: "lost", label: "Lost" },
+];
+
+const QUICK_TABS = [
   { key: "today", label: "Today Due" },
   { key: "stale4d", label: "Follow-up >4d" },
-  { key: "new", label: "New" },
-  { key: "hot", label: "Hot" },
-  { key: "interested", label: "Interested" },
-  { key: "re follow up", label: "Re Follow Up" },
-  { key: "lost", label: "Lost" },
 ];
 
 export function LeadsClient({
@@ -339,9 +342,21 @@ export function LeadsClient({
           }
         />
 
-        {/* Status Tabs */}
-        <div className="mb-4 flex flex-wrap items-center gap-1.5 border-b border-divider pb-3">
-          {STATUS_TABS.map((t) => (
+        {/* Status Filter Dropdown (1st position) + Quick Tabs */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-divider pb-3">
+          <div className="w-40">
+            <CustomSelect
+              value={STATUS_FILTER_OPTIONS.some((o) => o.value === tab) ? tab : ""}
+              onChange={(val) => setTab(val || "all")}
+              placeholder="All"
+              options={STATUS_FILTER_OPTIONS}
+              className={cn(
+                "h-8 text-xs font-medium",
+                STATUS_FILTER_OPTIONS.some((o) => o.value === tab) && "border-accent-strong bg-accent/25 font-semibold",
+              )}
+            />
+          </div>
+          {QUICK_TABS.map((t) => (
             <button
               key={t.key}
               type="button"
@@ -418,9 +433,8 @@ export function LeadsClient({
                 <th className="py-2.5 pr-4 font-medium">Reg. No</th>
                 <th className="py-2.5 pr-4 font-medium">Due Date</th>
                 <th className="py-2.5 pr-4 font-medium">Owner</th>
+                <th className="py-2.5 pr-4 font-medium">Mobile No.</th>
                 <th className="py-2.5 pr-4 font-medium">Vehicle</th>
-                <th className="py-2.5 pr-4 font-medium">Insurer</th>
-                <th className="py-2.5 pr-4 font-medium text-right">IDV</th>
                 <th className="py-2.5 pr-4 font-medium">Allocated</th>
                 <th className="py-2.5 pr-4 font-medium">Remark</th>
               </tr>
@@ -428,7 +442,7 @@ export function LeadsClient({
             <tbody className="divide-y divide-divider/60">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-10 text-center text-ink-muted">
+                  <td colSpan={9} className="py-10 text-center text-ink-muted">
                     No leads match this filter.
                   </td>
                 </tr>
@@ -489,14 +503,9 @@ export function LeadsClient({
                       {r.insurance_due_date ? formatDate(r.insurance_due_date) : "—"}
                     </td>
                     <td className="py-2.5 pr-4 font-medium text-ink max-w-[160px] truncate">{r.owner_name || "—"}</td>
+                    <td className="py-2.5 pr-4 tabular-nums text-ink">{r.contact_number || "—"}</td>
                     <td className="py-2.5 pr-4 text-ink-muted">
                       {[r.manufacturer_name, r.model].filter(Boolean).join(" · ") || "—"}
-                    </td>
-                    <td className="py-2.5 pr-4 text-ink-muted max-w-[160px] truncate">
-                      {r.quoted_company || r.insurance_company_name || "—"}
-                    </td>
-                    <td className="py-2.5 pr-4 text-right tabular-nums font-medium text-ink">
-                      {r.idv !== null ? formatINR(r.idv) : "—"}
                     </td>
                     <td className="py-2.5 pr-4 text-ink-muted">{r.allocated_to_user || "Unassigned"}</td>
                     <td className="py-2.5 pr-4 text-ink-muted max-w-[220px]">
