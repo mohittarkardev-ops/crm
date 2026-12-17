@@ -82,7 +82,6 @@ const STATUS_FILTER_OPTIONS = [
   { value: "new", label: "New" },
   { value: "hot", label: "Hot" },
   { value: "interested", label: "Interested" },
-  { value: "re follow up", label: "Re Follow Up" },
   { value: "lost", label: "Lost" },
 ];
 
