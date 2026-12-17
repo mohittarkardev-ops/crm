@@ -103,6 +103,7 @@ export function CityMasterClient({
     }
     toast(res.message ?? "Cities imported.");
     router.refresh();
+    return res;
   }
 
   function openNew() {

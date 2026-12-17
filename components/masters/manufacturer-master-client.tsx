@@ -149,6 +149,7 @@ export function ManufacturerMasterClient({
     }
     toast(res.message ?? "Manufacturers imported.");
     router.refresh();
+    return res;
   }
 
   return (

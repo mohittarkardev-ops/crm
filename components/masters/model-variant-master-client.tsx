@@ -189,6 +189,7 @@ export function ModelVariantMasterClient({
     }
     toast(res.message ?? "Models imported.");
     router.refresh();
+    return res;
   }
 
   const mfgOptions = useMemo(() => {

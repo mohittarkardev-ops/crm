@@ -180,6 +180,7 @@ export function CompanyMasterClient({
     }
     toast(res.message ?? "Companies imported.");
     router.refresh();
+    return res;
   }
 
   return (
@@ -279,6 +280,7 @@ export function CompanyMasterClient({
                   <th className="py-2.5 pr-4 font-medium">Text color</th>
                   <th className="py-2.5 pr-4 font-medium text-right">SAOD benefits</th>
                   <th className="py-2.5 pr-4 font-medium text-right">Package benefits</th>
+                  <th className="py-2.5 pr-4 font-medium text-right">PA to owner</th>
                   <th className="py-2.5 pr-4 font-medium">Status</th>
                   {canManage && <th className="py-2.5 text-right font-medium">Actions</th>}
                 </tr>
@@ -332,6 +334,9 @@ export function CompanyMasterClient({
                     </td>
                     <td className="py-2.5 pr-4 text-right tabular-nums font-medium text-ink">
                       {row.package_benefits !== null ? row.package_benefits : "—"}
+                    </td>
+                    <td className="py-2.5 pr-4 text-right tabular-nums font-medium text-ink">
+                      {row.pa_to_owner !== null && row.pa_to_owner !== undefined ? row.pa_to_owner : "—"}
                     </td>
                     <td className="py-2.5 pr-4">
                       <Chip tone={row.is_active ? "positive" : "neutral"}>
