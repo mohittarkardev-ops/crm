@@ -25,8 +25,12 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const path = request.nextUrl.pathname;
-  // /login, the public agent claim form (/claim), and bearer-authenticated cron endpoints bypass cookie redirect.
-  const isPublic = path.startsWith("/login") || path === "/claim" || path.startsWith("/api/cron/");
+  // /login, the public agent claim form (/claim), public parcel tracking (/track/*), and bearer-authenticated cron endpoints bypass cookie redirect.
+  const isPublic =
+    path.startsWith("/login") ||
+    path === "/claim" ||
+    path.startsWith("/track/") ||
+    path.startsWith("/api/cron/");
   if (!user && !isPublic) {
     const redirect = NextResponse.redirect(new URL("/login", request.url));
     response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));

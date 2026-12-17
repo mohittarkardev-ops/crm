@@ -472,6 +472,90 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
   }
 
   try {
+    const mdRes = await db
+      .from("master_data")
+      .select("owner_name, contact_number, permanent_address, city, linked_user_id, linked_policy_id")
+      .eq("registration_no", reg)
+      .maybeSingle();
+
+    let resolvedUserId: string | null = (mdRes.data?.linked_user_id as string | null) ?? null;
+    const resolvedPolicyId: string | null = policyId || (mdRes.data?.linked_policy_id as string | null) || null;
+    type UserAddressRow = {
+      full_name?: string | null;
+      mobile_number?: string | null;
+      address?: string | null;
+      city?: string | null;
+      state?: string | null;
+      pincode?: string | null;
+    };
+    let userRow: UserAddressRow | null = null;
+
+    if (resolvedPolicyId) {
+      const polRes = await db
+        .from("policies")
+        .select("user_id, users(full_name, mobile_number, address, city, state, pincode)")
+        .eq("id", resolvedPolicyId)
+        .maybeSingle();
+      if (polRes.data) {
+        resolvedUserId = (polRes.data.user_id as string | null) ?? resolvedUserId;
+        const rawUser = polRes.data.users;
+        userRow = Array.isArray(rawUser) ? ((rawUser[0] as UserAddressRow | undefined) ?? null) : ((rawUser as UserAddressRow | null) ?? null);
+      }
+    } else if (resolvedUserId) {
+      const uRes = await db
+        .from("users")
+        .select("full_name, mobile_number, address, city, state, pincode")
+        .eq("id", resolvedUserId)
+        .maybeSingle();
+      if (uRes.data) userRow = uRes.data as UserAddressRow;
+    }
+
+    const recipientName =
+      customerName || (mdRes.data?.owner_name as string | null)?.trim() || userRow?.full_name?.trim() || reg;
+    const recipientMobile =
+      mobile || (mdRes.data?.contact_number as string | null)?.trim() || userRow?.mobile_number?.trim() || null;
+    const shippingAddress =
+      (mdRes.data?.permanent_address as string | null)?.trim() || userRow?.address?.trim() || null;
+    const shippingCity = (mdRes.data?.city as string | null)?.trim() || userRow?.city?.trim() || null;
+    const shippingState = customerState || userRow?.state?.trim() || null;
+    const shippingPincode = pincode || userRow?.pincode?.trim() || null;
+    const trackingCode = `SD-${claimId.slice(0, 8).toUpperCase()}`;
+    const nowIso = new Date().toISOString();
+
+    await db.from("postage_dispatches").insert({
+      tracking_code: trackingCode,
+      claim_id: claimId,
+      policy_id: resolvedPolicyId,
+      user_id: resolvedUserId,
+      registration_no: reg,
+      policy_number: policyNumber,
+      insurer_name: insurerName,
+      vehicle_label: [vehicleMake, vehicleModel].filter(Boolean).join(" · ") || null,
+      recipient_name: recipientName,
+      recipient_mobile: recipientMobile,
+      shipping_address: shippingAddress,
+      shipping_city: shippingCity,
+      shipping_state: shippingState,
+      shipping_pincode: shippingPincode,
+      address_confirmed: false,
+      service_type: "India Post - Speed Post",
+      dispatch_status: "pending_print",
+      claimed_by_name: agent.data.full_name as string,
+      status_history: [
+        {
+          status: "pending_print",
+          label: "Pending Print",
+          note: `Auto-queued when ${reg} was claimed via /claim (${refCode})`,
+          timestamp: nowIso,
+          actor: agent.data.full_name as string,
+        },
+      ],
+    });
+  } catch {
+    /* Non-fatal if postage_dispatches migration 0030 has not been applied yet */
+  }
+
+  try {
     await db.from("audit_logs").insert({ staff_id: agent.data.id, action: "claim.submit", entity: "claim", entity_id: claimId });
   } catch {
     /* the audit trail must not break a save */
@@ -481,6 +565,7 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
     name: agent.data.full_name as string,
   });
   revalidatePath("/claims");
+  revalidatePath("/dispatch");
   revalidatePath("/incentives");
   revalidatePath("/", "layout");
 

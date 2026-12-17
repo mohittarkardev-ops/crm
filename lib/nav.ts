@@ -29,6 +29,7 @@ import {
   UserCheck,
   UserPlus,
   ClipboardCheck,
+  Printer,
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionKey } from "@/lib/rbac/permissions";
@@ -49,6 +50,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/policies", label: "Policies", icon: FileText, permission: "policies.view" },
   { href: "/renewals", label: "Renewals", icon: RefreshCcw, permission: "renewals.view" },
   { href: "/claims", label: "Claims", icon: Wallet, permission: "claims.view" },
+  { href: "/dispatch", label: "Printing & Dispatch", icon: Printer, permission: "claims.view" },
   { href: "/incentives", label: "Incentives", icon: Award, permission: "incentives.view" },
   { href: "/quotes", label: "Quote Requests", icon: MessageSquareQuote, permission: "quotes.view" },
   { href: "/leads", label: "Leads", icon: UserPlus, permission: "masters.view" },
