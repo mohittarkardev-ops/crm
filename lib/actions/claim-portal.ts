@@ -242,6 +242,8 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
   const stateRaw = text(formData, "customerState");
   const docType = (text(formData, "documentType") || "Policy copy").slice(0, 60);
   const fileCheck = checkFile(formData.get("document"));
+  const proofFrontCheck = checkFile(formData.get("paymentProofFront"));
+  const proofBackCheck = checkFile(formData.get("paymentProofBack"));
 
   const fieldErrors: Record<string, string> = {};
   const insurerName = readInsurerInput(formData, fieldErrors);
@@ -269,7 +271,11 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
 
   if (remarks.length > 500) fieldErrors.remarks = "Use 500 characters or fewer.";
   if (fileCheck.error) fieldErrors.document = fileCheck.error;
-  else if (!fileCheck.file) fieldErrors.document = "Upload the policy document.";
+  else if (paymentMode === "Online" && !fileCheck.file) {
+    fieldErrors.document = "Upload the policy document for Online payment.";
+  }
+  if (proofFrontCheck.error) fieldErrors.paymentProofFront = proofFrontCheck.error;
+  if (proofBackCheck.error) fieldErrors.paymentProofBack = proofBackCheck.error;
 
   const known = await db.from("policies").select("id").eq("vehicle_reg_no", reg).order("due_date", { ascending: false }).limit(1);
   if (known.error) return { ok: false, error: "Could not check this vehicle. Please try again." };
@@ -440,35 +446,96 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
   }
   const refCode = `CLM-${claimId.slice(0, 8).toUpperCase()}`;
 
-  const docFile = fileCheck.file!;
-  const safeName = docFile.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "document";
-  const stagedPath = `claims/${claimId}/${Date.now()}-${safeName}`;
-  const up = await db.storage
-    .from("DOCUMENTS")
-    .upload(stagedPath, docFile, { contentType: docFile.type, upsert: false });
+  const docFile = fileCheck.file;
+  const proofFrontFile = proofFrontCheck.file;
+  const proofBackFile = proofBackCheck.file;
+  const uploadedPaths: string[] = [];
 
-  if (up.error) {
-    await db.from("claims").delete().eq("id", claimId);
-    return {
-      ok: false,
-      error: `Policy document could not be uploaded (${up.error.message}). Please try again.`,
-      fieldErrors: { document: up.error.message },
-    };
+  const client = db;
+  async function uploadClaimFile(file: File, subdir = ""): Promise<{ path?: string; error?: string }> {
+    const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "document";
+    const path = subdir
+      ? `claims/${claimId}/${subdir}/${Date.now()}-${safeName}`
+      : `claims/${claimId}/${Date.now()}-${safeName}`;
+    const up = await client.storage.from("DOCUMENTS").upload(path, file, { contentType: file.type, upsert: false });
+    if (up.error) return { error: up.error.message };
+    uploadedPaths.push(path);
+    return { path };
   }
 
-  const upd = await db
-    .from("claims")
-    .update({ document_path: stagedPath, document_type: docType })
-    .eq("id", claimId);
-  if (upd.error) {
-    await db.storage.from("DOCUMENTS").remove([stagedPath]);
-    await db.from("claims").delete().eq("id", claimId);
-    return {
-      ok: false,
-      error: upd.error.message.includes("document_path")
-        ? "Ask admin to run migration 0014 so policy documents can attach to claims."
-        : "Policy document could not be saved. Please try again.",
-    };
+  let primaryDocPath: string | null = null;
+  let primaryDocType: string | null = null;
+  const proofNotes: string[] = [];
+
+  if (docFile) {
+    const upRes = await uploadClaimFile(docFile);
+    if (upRes.error) {
+      await db.from("claims").delete().eq("id", claimId);
+      return {
+        ok: false,
+        error: `Policy document could not be uploaded (${upRes.error}). Please try again.`,
+        fieldErrors: { document: upRes.error },
+      };
+    }
+    primaryDocPath = upRes.path!;
+    primaryDocType = docType;
+  }
+
+  if (proofFrontFile) {
+    const upRes = await uploadClaimFile(proofFrontFile, "payment-proof");
+    if (upRes.error) {
+      if (uploadedPaths.length > 0) await db.storage.from("DOCUMENTS").remove(uploadedPaths);
+      await db.from("claims").delete().eq("id", claimId);
+      return {
+        ok: false,
+        error: `Payment proof could not be uploaded (${upRes.error}). Please try again.`,
+        fieldErrors: { paymentProofFront: upRes.error },
+      };
+    }
+    const label = paymentMode === "Cheque" ? "Cheque Front" : `${paymentMode} Proof`;
+    proofNotes.push(`${label}: ${upRes.path}`);
+    if (!primaryDocPath) {
+      primaryDocPath = upRes.path!;
+      primaryDocType = label;
+    }
+  }
+
+  if (proofBackFile) {
+    const upRes = await uploadClaimFile(proofBackFile, "payment-proof");
+    if (upRes.error) {
+      if (uploadedPaths.length > 0) await db.storage.from("DOCUMENTS").remove(uploadedPaths);
+      await db.from("claims").delete().eq("id", claimId);
+      return {
+        ok: false,
+        error: `Cheque back image could not be uploaded (${upRes.error}). Please try again.`,
+        fieldErrors: { paymentProofBack: upRes.error },
+      };
+    }
+    proofNotes.push(`Cheque Back: ${upRes.path}`);
+  }
+
+  if (primaryDocPath || proofNotes.length > 0) {
+    const nextRemarks =
+      proofNotes.length > 0
+        ? [combinedRemarks, `[${proofNotes.join(" | ")}]`].filter(Boolean).join(" · ")
+        : combinedRemarks;
+    const upd = await db
+      .from("claims")
+      .update({
+        ...(primaryDocPath ? { document_path: primaryDocPath, document_type: primaryDocType } : {}),
+        ...(proofNotes.length > 0 ? { remarks: nextRemarks } : {}),
+      })
+      .eq("id", claimId);
+    if (upd.error) {
+      if (uploadedPaths.length > 0) await db.storage.from("DOCUMENTS").remove(uploadedPaths);
+      await db.from("claims").delete().eq("id", claimId);
+      return {
+        ok: false,
+        error: upd.error.message.includes("document_path")
+          ? "Ask admin to run migration 0014 so policy documents can attach to claims."
+          : "Document could not be saved. Please try again.",
+      };
+    }
   }
 
   try {
@@ -577,7 +644,7 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
     ok: true,
     claimId,
     refCode,
-    documentAttached: true,
+    documentAttached: Boolean(primaryDocPath),
     message: baseMessage,
   };
 }

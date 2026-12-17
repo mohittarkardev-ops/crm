@@ -190,12 +190,12 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
-  async function handlePrintLabels(items: PostageDispatchRow[]) {
+  async function handlePrintLabels(items: PostageDispatchRow[], format: "thermal" | "a4" = "thermal") {
     if (items.length === 0) {
       toast("Select at least one dispatch record.", "error");
       return;
     }
-    generateDispatchLabelsPdf(items);
+    generateDispatchLabelsPdf(items, format);
     const pendingIds = items.filter((i) => i.dispatch_status === "pending_print").map((i) => i.id);
     if (pendingIds.length > 0) {
       const res = await bulkMarkPrinted(pendingIds);
@@ -440,10 +440,19 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
                 type="button"
                 variant="primary"
                 className="h-7 px-2.5 text-[11px]"
-                onClick={() => handlePrintLabels(selectedItems)}
+                onClick={() => handlePrintLabels(selectedItems, "thermal")}
               >
                 <Printer size={12} />
-                Print Address Labels
+                4×6 Courier Label
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={() => handlePrintLabels(selectedItems, "a4")}
+              >
+                <Printer size={12} />
+                A4 Label Sheet
               </Button>
               <Button
                 type="button"

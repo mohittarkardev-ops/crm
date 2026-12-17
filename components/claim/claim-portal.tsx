@@ -95,6 +95,8 @@ export function ClaimPortal() {
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentType, setDocumentType] = useState("Policy copy");
   const [isDraggingDoc, setIsDraggingDoc] = useState(false);
+  const [paymentProofFront, setPaymentProofFront] = useState<File | null>(null);
+  const [paymentProofBack, setPaymentProofBack] = useState<File | null>(null);
 
   // Policy & renewal fields (mandatory for both existing and new vehicles)
   const [policyNumber, setPolicyNumber] = useState("");
@@ -478,7 +480,7 @@ export function ClaimPortal() {
     }
     if (!paymentDate) next.paymentDate = "Select the payment date.";
     if (!paymentMode) next.paymentMode = "Choose how it was paid.";
-    if (!documentFile) next.document = "Upload the policy document.";
+    if (paymentMode === "Online" && !documentFile) next.document = "Upload the policy document for Online payment.";
 
     const pin = customerPincode.trim();
     if (pin && !/^\d{6}$/.test(pin)) next.customerPincode = "Enter a valid 6-digit PIN code.";
@@ -526,6 +528,8 @@ export function ClaimPortal() {
       fd.set("customerState", customerState);
       fd.set("documentType", documentType);
       if (documentFile) fd.set("document", documentFile);
+      if (paymentProofFront) fd.set("paymentProofFront", paymentProofFront);
+      if (paymentProofBack) fd.set("paymentProofBack", paymentProofBack);
 
       const res = await submitPortalClaim(fd);
 
@@ -566,6 +570,8 @@ export function ClaimPortal() {
     setDocumentFile(null);
     setDocumentType("Policy copy");
     if (docInputRef.current) docInputRef.current.value = "";
+    setPaymentProofFront(null);
+    setPaymentProofBack(null);
     setCustomerName("");
     setCustomerMobile("");
     setVehicleMake("");
@@ -1625,6 +1631,93 @@ export function ClaimPortal() {
             </label>
           </div>
 
+          {/* Smart Payment Proof Upload tailored to selected Payment Mode */}
+          <div className="border-t border-divider pt-4 grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-ink-muted">
+                {paymentMode === "Cheque"
+                  ? "Cheque Front Image (Optional)"
+                  : paymentMode === "GPay(UPI)"
+                    ? "GPay / UPI Screenshot (Optional)"
+                    : paymentMode === "NEFT"
+                      ? "NEFT / Bank Transfer Receipt (Optional)"
+                      : paymentMode === "Cash"
+                        ? "Cash Receipt / Voucher (Optional)"
+                        : "Online Payment Receipt (Optional)"}
+              </span>
+              <div className="flex items-center justify-between gap-2 rounded-control border border-divider bg-surface-muted/40 px-3 py-2 text-xs">
+                <span className="truncate text-ink">
+                  {paymentProofFront ? paymentProofFront.name : "Choose JPG, PNG or PDF…"}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {paymentProofFront && (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentProofFront(null)}
+                      className="text-ink-muted hover:text-negative"
+                      aria-label="Remove payment proof"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                  <label className="cursor-pointer rounded-control bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted shadow-xs hover:text-ink">
+                    Browse
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
+                      className="sr-only"
+                      onChange={(e) => {
+                        setPaymentProofFront(e.target.files?.[0] ?? null);
+                        if (errors.paymentProofFront) setErrors((p) => ({ ...p, paymentProofFront: "" }));
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+              {errors.paymentProofFront && (
+                <span className="text-xs text-negative">{errors.paymentProofFront}</span>
+              )}
+            </label>
+
+            {paymentMode === "Cheque" && (
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-ink-muted">Cheque Back Image (Optional)</span>
+                <div className="flex items-center justify-between gap-2 rounded-control border border-divider bg-surface-muted/40 px-3 py-2 text-xs">
+                  <span className="truncate text-ink">
+                    {paymentProofBack ? paymentProofBack.name : "Choose JPG, PNG or PDF…"}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {paymentProofBack && (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentProofBack(null)}
+                        className="text-ink-muted hover:text-negative"
+                        aria-label="Remove cheque back image"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    <label className="cursor-pointer rounded-control bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted shadow-xs hover:text-ink">
+                      Browse
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
+                        className="sr-only"
+                        onChange={(e) => {
+                          setPaymentProofBack(e.target.files?.[0] ?? null);
+                          if (errors.paymentProofBack) setErrors((p) => ({ ...p, paymentProofBack: "" }));
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+                {errors.paymentProofBack && (
+                  <span className="text-xs text-negative">{errors.paymentProofBack}</span>
+                )}
+              </label>
+            )}
+          </div>
+
           {/* Customer Location for Known Vehicle (PIN & fallback State for incentive matching) */}
           {known && (
             <div className="grid gap-4 sm:grid-cols-2 border-t border-divider pt-4">
@@ -1675,7 +1768,12 @@ export function ClaimPortal() {
           <div className="border-t border-divider pt-4 grid gap-4 sm:grid-cols-12 items-start">
             <div className="sm:col-span-8 flex flex-col gap-1.5">
               <span className="text-xs font-medium text-ink-muted">
-                Policy Document Upload <span className="text-negative">*</span>
+                Policy Document Upload{" "}
+                {paymentMode === "Online" ? (
+                  <span className="text-negative">*</span>
+                ) : (
+                  <span className="font-normal text-ink-faint">(Optional for {paymentMode})</span>
+                )}
               </span>
 
               {documentFile ? (
