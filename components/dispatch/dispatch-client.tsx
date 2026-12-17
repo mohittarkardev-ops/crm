@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Camera,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -13,10 +14,12 @@ import {
   Package,
   Plus,
   Printer,
+  ScanBarcode,
   Search,
   Truck,
   X,
 } from "lucide-react";
+import { BarcodeScannerModal } from "@/components/dispatch/barcode-scanner-modal";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
@@ -38,6 +41,7 @@ import {
   type DispatchStatus,
   type PostageDispatchRow,
 } from "@/lib/dispatch-constants";
+import { playScanBeep } from "@/lib/barcode";
 import { todayIST } from "@/lib/dates";
 import {
   generateCoverLettersPdf,
@@ -102,6 +106,12 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
   const [pageSize, setPageSize] = useState(25);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // Fast Barcode Scan state (Handheld USB/BT scanner + Integrated Camera)
+  const scanInputRef = useRef<HTMLInputElement>(null);
+  const [scanInput, setScanInput] = useState("");
+  const [activeScanRow, setActiveScanRow] = useState<PostageDispatchRow | null>(null);
+  const [scannerMode, setScannerMode] = useState<"bar" | "awb" | null>(null);
 
   // Address modal state
   const [addrRow, setAddrRow] = useState<PostageDispatchRow | null>(null);
@@ -327,6 +337,83 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
     router.refresh();
   }
 
+  const handleBarcodeScanned = useCallback(
+    async (rawCode: string) => {
+      const code = rawCode.trim().toUpperCase();
+      if (!code) return;
+
+      // Look up whether this barcode matches an existing article (tracking_code, consignment_no, or registration_no)
+      const matched = rows.find(
+        (r) =>
+          r.tracking_code.toUpperCase() === code ||
+          (r.consignment_no && r.consignment_no.toUpperCase() === code) ||
+          r.registration_no.toUpperCase() === code,
+      );
+
+      // 2-Scan Turbo Mode: If an article is already active without a consignment_no,
+      // and the scanned code isn't another SD-* tracking label, link it as the India Post AWB & mark Dispatched!
+      if (activeScanRow && !activeScanRow.consignment_no && !code.startsWith("SD-") && !matched) {
+        setBusy(true);
+        const res = await updateDispatchTracking({
+          id: activeScanRow.id,
+          dispatch_status: "dispatched",
+          service_type: activeScanRow.service_type || "India Post - Speed Post",
+          consignment_no: code,
+          event_date: todayIST(),
+          remarks: "Linked via fast barcode scan",
+        });
+        setBusy(false);
+        if (!res.ok) {
+          playScanBeep("error");
+          toast(res.error ?? "Could not link AWB barcode.", "error");
+          return;
+        }
+        playScanBeep("ok");
+        toast(`Linked AWB ${code} to ${activeScanRow.registration_no} & marked Dispatched!`);
+        setActiveScanRow(null);
+        setScanInput("");
+        router.refresh();
+        scanInputRef.current?.focus();
+        return;
+      }
+
+      if (!matched) {
+        playScanBeep("error");
+        toast(`No dispatch article found matching "${code}".`, "error");
+        setScanInput("");
+        return;
+      }
+
+      playScanBeep("ok");
+      setActiveScanRow(matched);
+      setScanInput("");
+      toast(`Scanned ${matched.registration_no} (${matched.tracking_code}).`);
+      scanInputRef.current?.focus();
+    },
+    [rows, activeScanRow, router],
+  );
+
+  async function quickUpdateStatus(row: PostageDispatchRow, nextStatus: DispatchStatus) {
+    setBusy(true);
+    const res = await updateDispatchTracking({
+      id: row.id,
+      dispatch_status: nextStatus,
+      service_type: row.service_type || "India Post - Speed Post",
+      consignment_no: row.consignment_no || undefined,
+      event_date: todayIST(),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      playScanBeep("error");
+      toast(res.error ?? "Could not update status.", "error");
+      return;
+    }
+    playScanBeep("ok");
+    toast(`${row.registration_no} marked ${DISPATCH_STATUS_LABELS[nextStatus]}.`);
+    setActiveScanRow(null);
+    router.refresh();
+  }
+
   function copyTrackingLink(r: PostageDispatchRow) {
     if (typeof window === "undefined") return;
     const url = `${window.location.origin}/track/${r.tracking_code}`;
@@ -381,6 +468,123 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
             </div>
           }
         />
+
+        {/* Fast Barcode Scan Bar (Handheld USB/BT Scanner + Integrated Camera) */}
+        <div className="mb-4 rounded-control border border-divider bg-surface-muted/40 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[240px]">
+              <ScanBarcode
+                size={15}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+              />
+              <input
+                ref={scanInputRef}
+                type="text"
+                value={scanInput}
+                onChange={(e) => setScanInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleBarcodeScanned(scanInput);
+                  }
+                }}
+                placeholder={
+                  activeScanRow && !activeScanRow.consignment_no
+                    ? `Now scan India Post AWB barcode for ${activeScanRow.registration_no} (${activeScanRow.tracking_code})…`
+                    : "Scan SecureDrive label, Reg. No, or India Post AWB (handheld scanner + Enter)…"
+                }
+                className={cn(CONTROL, "h-9 pl-9 font-mono text-xs")}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-9 px-3 text-xs"
+              onClick={() => void handleBarcodeScanned(scanInput)}
+              disabled={!scanInput.trim() || busy}
+            >
+              Lookup / Apply
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              className="h-9 px-3 text-xs"
+              onClick={() => setScannerMode("bar")}
+            >
+              <Camera size={14} />
+              Scan Camera
+            </Button>
+          </div>
+
+          {activeScanRow && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-control border border-accent-strong/40 bg-accent-soft/40 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone={statusTone(activeScanRow.dispatch_status)}>
+                  {DISPATCH_STATUS_LABELS[activeScanRow.dispatch_status]}
+                </Chip>
+                <span className="font-mono font-bold text-ink">{activeScanRow.registration_no}</span>
+                <span className="font-mono text-[11px] text-ink-muted">({activeScanRow.tracking_code})</span>
+                <span className="text-ink">· {activeScanRow.recipient_name}</span>
+                {!activeScanRow.consignment_no && (
+                  <span className="rounded bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                    Scan India Post AWB next to auto-dispatch
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {["pending_print", "printed"].includes(activeScanRow.dispatch_status) && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="h-7 px-2.5 text-[11px]"
+                    onClick={() => void quickUpdateStatus(activeScanRow, "packed")}
+                    disabled={busy}
+                  >
+                    Mark Packed
+                  </Button>
+                )}
+                {activeScanRow.dispatch_status === "dispatched" && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="h-7 px-2.5 text-[11px]"
+                    onClick={() => void quickUpdateStatus(activeScanRow, "in_transit")}
+                    disabled={busy}
+                  >
+                    In Transit
+                  </Button>
+                )}
+                {["dispatched", "in_transit"].includes(activeScanRow.dispatch_status) && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="h-7 px-2.5 text-[11px]"
+                    onClick={() => void quickUpdateStatus(activeScanRow, "delivered")}
+                    disabled={busy}
+                  >
+                    Mark Delivered
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-7 px-2.5 text-[11px]"
+                  onClick={() => openTrackingModal(activeScanRow)}
+                >
+                  Edit Tracking
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setActiveScanRow(null)}
+                  className="rounded p-1 text-ink-muted hover:bg-surface hover:text-ink"
+                  aria-label="Clear active scan"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Stage Tabs */}
         <div className="mb-4 flex flex-wrap items-center gap-1.5 border-b border-divider pb-3">
@@ -748,13 +952,23 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
                 </div>
                 <label className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">India Post Consignment / AWB No</span>
-                  <input
-                    type="text"
-                    value={consignNo}
-                    onChange={(e) => setConsignNo(e.target.value.toUpperCase())}
-                    placeholder="e.g. EG123456789IN"
-                    className={cn(CONTROL, "h-9 font-mono uppercase")}
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={consignNo}
+                      onChange={(e) => setConsignNo(e.target.value.toUpperCase())}
+                      placeholder="e.g. EG123456789IN"
+                      className={cn(CONTROL, "h-9 flex-1 font-mono uppercase")}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setScannerMode("awb")}
+                      title="Scan India Post AWB with camera"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-divider bg-surface text-ink-muted hover:bg-surface-muted hover:text-ink"
+                    >
+                      <Camera size={14} />
+                    </button>
+                  </div>
                 </label>
                 <div className="flex flex-col gap-1">
                   <span className="font-medium text-ink-muted">Event Date</span>
@@ -928,6 +1142,22 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
           </div>
         </div>
       )}
+      <BarcodeScannerModal
+        open={scannerMode !== null}
+        title={scannerMode === "awb" ? "Scan India Post AWB Barcode" : "Scan Dispatch / AWB Barcode"}
+        onClose={() => setScannerMode(null)}
+        onScan={(decoded) => {
+          const mode = scannerMode;
+          setScannerMode(null);
+          if (mode === "awb") {
+            playScanBeep("ok");
+            setConsignNo(decoded.toUpperCase());
+            toast(`Scanned AWB: ${decoded.toUpperCase()}`);
+          } else {
+            void handleBarcodeScanned(decoded);
+          }
+        }}
+      />
     </div>
   );
 }

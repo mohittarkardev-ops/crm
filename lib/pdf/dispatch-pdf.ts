@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { generateCode128DataUrl } from "@/lib/barcode";
 import type { PostageDispatchRow } from "@/lib/dispatch-constants";
 
 function fmtDateShort(iso?: string | null): string {
@@ -15,17 +16,22 @@ function fmtDateShort(iso?: string | null): string {
 }
 
 /**
- * Draws a crisp vector barcode-style graphic for a consignment or tracking code.
+ * Draws a standards-compliant Code-128 barcode image (via JsBarcode) into jsPDF,
+ * falling back to crisp bars only if canvas rendering is unavailable.
  */
-function drawBarcodeBars(doc: jsPDF, code: string, x: number, y: number, w: number, h: number) {
+function embedCode128Barcode(doc: jsPDF, code: string, x: number, y: number, w: number, h: number) {
+  const dataUrl = generateCode128DataUrl(code, { width: 2, height: 60, displayValue: false });
+  if (dataUrl) {
+    doc.addImage(dataUrl, "PNG", x, y, w, h);
+    return;
+  }
   const clean = (code || "SECUREDRIVE").toUpperCase();
   const bars = Math.max(24, Math.min(48, clean.length * 4));
   const unitW = w / bars;
   doc.setFillColor(15, 23, 42);
   for (let i = 0; i < bars; i++) {
     const ch = clean.charCodeAt(i % clean.length);
-    const bit = ((ch + i * 7) % 3) !== 0;
-    if (bit) {
+    if ((ch + i * 7) % 3 !== 0) {
       const bw = ((ch + i) % 2 === 0 ? 0.72 : 0.45) * unitW;
       doc.rect(x + i * unitW, y, bw, h, "F");
     }
@@ -78,7 +84,7 @@ export function generateDispatchLabelsPdf(
       // Tracking / AWB Barcode Box
       let y = m + 14;
       const awbOrTrack = item.consignment_no || item.tracking_code;
-      drawBarcodeBars(doc, awbOrTrack, m + 6, y + 1, cw - 12, 11);
+      embedCode128Barcode(doc, awbOrTrack, m + 6, y + 1, cw - 12, 11);
       doc.setTextColor(15, 23, 42);
       doc.setFont("courier", "bold");
       doc.setFontSize(10.5);
@@ -234,27 +240,30 @@ export function generateDispatchLabelsPdf(
     doc.text(addrLines.slice(0, 4), x + 3, y + 17.5);
 
     // Pincode & Mobile highlight
-    const metaY = y + 39;
+    const metaY = y + 36;
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.text(`PIN: ${item.shipping_pincode || "—"}`, x + 3, metaY);
     if (item.recipient_mobile) {
-      doc.setFontSize(8);
+      doc.setFontSize(7.8);
       doc.text(`MOB: ${item.recipient_mobile}`, x + labelW - 3, metaY, { align: "right" });
     }
 
+    // Compact scannable Code-128 barcode
+    embedCode128Barcode(doc, item.consignment_no || item.tracking_code, x + 3, y + 38.5, labelW - 6, 7.5);
+
     // Divider
     doc.setDrawColor(180, 180, 180);
-    doc.line(x + 2, y + 42.5, x + labelW - 2, y + 42.5);
+    doc.line(x + 2, y + 47, x + labelW - 2, y + 47);
 
     // Footer: Reg No, Policy No, From
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
-    doc.text(`REG: ${item.registration_no}`, x + 3, y + 47);
+    doc.text(`REG: ${item.registration_no}`, x + 3, y + 51.5);
     if (item.consignment_no) {
-      doc.text(`AWB: ${item.consignment_no}`, x + labelW - 3, y + 47, { align: "right" });
+      doc.text(`AWB: ${item.consignment_no}`, x + labelW - 3, y + 51.5, { align: "right" });
     } else if (item.policy_number) {
-      doc.text(`POL: ${item.policy_number.slice(0, 18)}`, x + labelW - 3, y + 47, { align: "right" });
+      doc.text(`POL: ${item.policy_number.slice(0, 18)}`, x + labelW - 3, y + 51.5, { align: "right" });
     }
 
     doc.setFont("helvetica", "normal");
