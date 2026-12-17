@@ -7,7 +7,7 @@ import { can } from "@/lib/rbac/permissions";
 import { chipFor, type ChipTone } from "@/lib/status";
 import { createClient } from "@/lib/supabase/server";
 
-export type GlobalSearchGroupKey = "policies" | "clients" | "claims" | "quotes" | "support";
+export type GlobalSearchGroupKey = "policies" | "clients" | "claims" | "quotes" | "support" | "master_data";
 
 export type GlobalSearchItem = {
   id: string;
@@ -57,8 +57,9 @@ export async function globalSearch(rawQuery: string): Promise<GlobalSearchRespon
   const allowClaims = can(staff, "claims.view");
   const allowQuotes = can(staff, "quotes.view");
   const allowSupport = can(staff, "support.view");
+  const allowMasters = can(staff, "masters.view");
 
-  if (!allowPolicies && !allowClients && !allowClaims && !allowQuotes && !allowSupport) {
+  if (!allowPolicies && !allowClients && !allowClaims && !allowQuotes && !allowSupport && !allowMasters) {
     return { ok: true, groups: [] };
   }
 
@@ -95,7 +96,7 @@ export async function globalSearch(rawQuery: string): Promise<GlobalSearchRespon
   // Step 2: Parallel RBAC-gated searches across allowed modules.
   const clmMatch = /^(?:clm-)?([0-9a-f]{4,8})$/i.exec(query);
 
-  const [policiesRes, claimsRes, claimIdRes, quotesRes, supportRes] = await Promise.all([
+  const [policiesRes, claimsRes, claimIdRes, quotesRes, supportRes, masterDataRes] = await Promise.all([
     allowPolicies
       ? db
           .from("policies")
@@ -142,6 +143,17 @@ export async function globalSearch(rawQuery: string): Promise<GlobalSearchRespon
           .from("support_tickets")
           .select("id, subject, status, created_at, users(full_name, mobile_number)")
           .or(`subject.ilike.${pat}${userInExpr}`)
+          .order("created_at", { ascending: false })
+          .limit(6)
+      : Promise.resolve(null),
+
+    allowMasters
+      ? db
+          .from("master_data")
+          .select("id, registration_no, owner_name, contact_number, manufacturer_name, model, renewal_status")
+          .or(
+            `registration_no.ilike.${pat},owner_name.ilike.${pat},contact_number.ilike.${pat},model.ilike.${pat}`,
+          )
           .order("created_at", { ascending: false })
           .limit(6)
       : Promise.resolve(null),
@@ -339,6 +351,35 @@ export async function globalSearch(rawQuery: string): Promise<GlobalSearchRespon
         }),
       });
     }
+  }
+
+  // 6. Master Data / Leads
+  if (allowMasters && masterDataRes && !masterDataRes.error && masterDataRes.data && masterDataRes.data.length > 0) {
+    type MasterHit = {
+      id: string;
+      registration_no: string;
+      owner_name: string | null;
+      contact_number: string | null;
+      manufacturer_name: string | null;
+      model: string | null;
+      renewal_status: string | null;
+    };
+    groups.push({
+      key: "master_data",
+      label: "Leads & Master Data",
+      viewAllHref: `/leads`,
+      items: (masterDataRes.data as MasterHit[]).slice(0, 5).map((m) => ({
+        id: m.id,
+        group: "master_data",
+        title: m.registration_no,
+        subtitle: [m.owner_name, m.contact_number, [m.manufacturer_name, m.model].filter(Boolean).join(" ")]
+          .filter(Boolean)
+          .join(" · "),
+        href: `/leads/${m.id}/quote`,
+        badge: m.renewal_status || "New",
+        tone: "accent" as const,
+      })),
+    });
   }
 
   return { ok: true, groups };

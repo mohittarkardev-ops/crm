@@ -185,7 +185,49 @@ export async function lookupClaimVehicle(code: string, regInput: string): Promis
         pin: string | null;
       }
     | undefined;
-  if (!found) return { ok: true, state: "unknown", vehicle: reg };
+  if (!found) {
+    const mdRes = await db
+      .from("master_data")
+      .select(
+        "owner_name, contact_number, manufacturer_name, model, cubic_capacity, insurance_company_name, policy_number, idv, insurance_due_date",
+      )
+      .eq("registration_no", reg)
+      .limit(1)
+      .maybeSingle();
+
+    if (mdRes.data) {
+      const m = mdRes.data as {
+        owner_name: string | null;
+        contact_number: string | null;
+        manufacturer_name: string | null;
+        model: string | null;
+        cubic_capacity: number | null;
+        insurance_company_name: string | null;
+        policy_number: string | null;
+        idv: number | null;
+        insurance_due_date: string | null;
+      };
+      const cc = m.cubic_capacity ?? 0;
+      const inferredType = cc > 500 ? "4W" : cc > 0 ? "2W" : null;
+      return {
+        ok: true,
+        state: "known",
+        vehicle: reg,
+        typ: inferredType,
+        customer: m.owner_name ?? null,
+        contact: m.contact_number ?? null,
+        make: m.manufacturer_name ?? null,
+        model: m.model ?? null,
+        insurer: m.insurance_company_name ?? null,
+        policyNumber: m.policy_number ?? null,
+        idv: m.idv !== null && m.idv !== undefined ? Number(m.idv) : null,
+        dueDate: m.insurance_due_date ?? null,
+        pin: null,
+      };
+    }
+
+    return { ok: true, state: "unknown", vehicle: reg };
+  }
 
   return {
     ok: true,
@@ -290,11 +332,28 @@ export async function submitPortalClaim(formData: FormData): Promise<PortalResul
   }
 
   if (!policyId) {
-    if (customerName.length < 2 || customerName.length > 120) fieldErrors.customerName = "Enter the owner's name.";
-    if (!mobile) fieldErrors.customerMobile = "Enter a valid 10-digit contact number.";
-    if (!VEHICLE_GROUPS.includes(group)) fieldErrors.vehicleGroup = "Choose the vehicle type (2W, 4W or CW).";
-    if (vehicleMake.length < 1 || vehicleMake.length > 80) fieldErrors.vehicleMake = "Enter the vehicle make.";
-    if (vehicleModel.length < 1 || vehicleModel.length > 80) fieldErrors.vehicleModel = "Enter the vehicle model.";
+    const mdKnown = await db
+      .from("master_data")
+      .select("owner_name, contact_number, manufacturer_name, model, cubic_capacity")
+      .eq("registration_no", reg)
+      .maybeSingle();
+
+    const effName = customerName || String(mdKnown.data?.owner_name ?? "").trim();
+    const effMobile = mobile || (mdKnown.data?.contact_number ? normalizeMobile(String(mdKnown.data.contact_number)) : null);
+    const effMake = vehicleMake || String(mdKnown.data?.manufacturer_name ?? "").trim();
+    const effModel = vehicleModel || String(mdKnown.data?.model ?? "").trim();
+    const effGroup =
+      VEHICLE_GROUPS.includes(group)
+        ? group
+        : (Number(mdKnown.data?.cubic_capacity ?? 0) > 500 ? "4W" : "2W");
+
+    if (!mdKnown.data) {
+      if (effName.length < 2 || effName.length > 120) fieldErrors.customerName = "Enter the owner's name.";
+      if (!effMobile) fieldErrors.customerMobile = "Enter a valid 10-digit contact number.";
+      if (!VEHICLE_GROUPS.includes(effGroup)) fieldErrors.vehicleGroup = "Choose the vehicle type (2W, 4W or CW).";
+      if (effMake.length < 1 || effMake.length > 80) fieldErrors.vehicleMake = "Enter the vehicle make.";
+      if (effModel.length < 1 || effModel.length > 80) fieldErrors.vehicleModel = "Enter the vehicle model.";
+    }
   }
 
   if (Object.keys(fieldErrors).length > 0) {
