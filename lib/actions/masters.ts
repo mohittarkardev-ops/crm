@@ -683,7 +683,7 @@ function parseCategoryFlag(raw: string): "2W" | "4W" | "CW" {
 async function bulkDeleteFromTable(
   table:
     | "master_cities"
-    | "master_companies"
+    | "insurers"
     | "master_manufacturers"
     | "vehicle_catalog"
     | "master_addon_plans"
@@ -713,7 +713,9 @@ export async function bulkDeleteMasterCities(ids: string[]): Promise<ActionState
 }
 
 export async function bulkDeleteMasterCompanies(ids: string[]): Promise<ActionState> {
-  return bulkDeleteFromTable("master_companies", ids, "master_company.bulk_delete", "/masters/company");
+  const res = await bulkDeleteFromTable("insurers", ids, "insurer.bulk_delete", "/masters/company");
+  if (res.ok) revalidatePath("/policies");
+  return res;
 }
 
 export async function bulkDeleteMasterManufacturers(ids: string[]): Promise<ActionState> {
@@ -818,12 +820,13 @@ export async function importMasterCompanies(
   let imported = 0;
   for (let i = 0; i < toInsert.length; i += 100) {
     const slice = toInsert.slice(i, i + 100);
-    const res = await db.from("master_companies").insert(slice);
+    const res = await db.from("insurers").insert(slice);
     if (res.error) return fail(`Import failed at row ${i + 1}: ${dbMessage(res.error)}`);
     imported += slice.length;
   }
-  await audit(db, auth.staff.id, "master_company.import", "master_companies", null);
+  await audit(db, auth.staff.id, "insurer.import", "insurers", null);
   revalidatePath("/masters/company");
+  revalidatePath("/policies");
   return { ok: true, imported, skipped, message: `Imported ${imported} compan${imported === 1 ? "y" : "ies"}${skipped ? ` (${skipped} skipped)` : ""}.` };
 }
 
