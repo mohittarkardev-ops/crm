@@ -1,10 +1,24 @@
 import Link from "next/link";
 import { CheckCircle2, Clock, MapPin, PackageCheck, Printer, ShieldCheck, Truck, ExternalLink } from "lucide-react";
 import {
-  DISPATCH_STATUS_LABELS,
+  CUSTOMER_STAGE_LABELS,
   getPublicDispatchByCode,
   type DispatchStatus,
 } from "@/lib/data/dispatch";
+
+function customerNote(note?: string | null, status?: string): string | null {
+  if (!note) return null;
+  if (/auto-queued when|\/claim|\(CLM-/i.test(note)) {
+    return "Your policy kit has been queued for printing & dispatch.";
+  }
+  if (/linked via fast barcode scan/i.test(note)) {
+    return "Dispatched via India Post.";
+  }
+  if (status === "printed" && /address label \/ cover letter printed/i.test(note)) {
+    return "Policy documents and shipping label printed.";
+  }
+  return note;
+}
 
 const ORDERED_STAGES: { key: DispatchStatus; label: string }[] = [
   { key: "pending_print", label: "Queued for Print" },
@@ -83,7 +97,7 @@ export default async function PublicTrackingPage({
             <div>
               <p className="text-xs font-medium uppercase tracking-wider text-neutral-500">Current Status</p>
               <h1 className="mt-1 text-xl font-bold text-neutral-900">
-                {DISPATCH_STATUS_LABELS[item.dispatch_status] || item.dispatch_status}
+                {CUSTOMER_STAGE_LABELS[item.dispatch_status] || item.dispatch_status}
               </h1>
               <p className="mt-1 text-xs text-neutral-500">Last updated: {fmtTimestamp(item.updated_at)}</p>
             </div>
@@ -150,9 +164,9 @@ export default async function PublicTrackingPage({
             </div>
             <div>
               <span className="text-neutral-500">Delivery Destination</span>
-              <p className="mt-0.5 inline-flex items-center gap-1 font-medium text-neutral-900">
-                <MapPin size={12} className="text-neutral-500" />
-                {[item.shipping_city, item.shipping_state, item.shipping_pincode].filter(Boolean).join(", ") || "On file"}
+              <p className="mt-0.5 flex items-center gap-1.5 font-medium text-neutral-900">
+                <MapPin size={12} className="shrink-0 text-neutral-500" />
+                <span>{[item.shipping_city, item.shipping_state, item.shipping_pincode].filter(Boolean).join(", ") || "On file"}</span>
               </p>
             </div>
           </div>
@@ -166,20 +180,25 @@ export default async function PublicTrackingPage({
           </h2>
           {Array.isArray(item.status_history) && item.status_history.length > 0 ? (
             <div className="space-y-4">
-              {[...item.status_history].reverse().map((ev, i) => (
-                <div key={`${ev.timestamp}-${i}`} className="flex gap-3">
-                  <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-700">
-                    {ev.status === "printed" ? <Printer size={12} /> : <Clock size={12} />}
-                  </div>
-                  <div className="min-w-0 flex-1 border-b border-neutral-100 pb-3 last:border-b-0 last:pb-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-neutral-900">{ev.label}</span>
-                      <span className="text-[11px] text-neutral-500 tabular-nums">{fmtTimestamp(ev.timestamp)}</span>
+              {[...item.status_history].reverse().map((ev, i) => {
+                const displayLabel =
+                  CUSTOMER_STAGE_LABELS[ev.status as DispatchStatus] || ev.label;
+                const cleanNote = customerNote(ev.note, ev.status);
+                return (
+                  <div key={`${ev.timestamp}-${i}`} className="flex gap-3">
+                    <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-700">
+                      {ev.status === "printed" ? <Printer size={12} /> : <Clock size={12} />}
                     </div>
-                    {ev.note && <p className="mt-0.5 text-xs text-neutral-600">{ev.note}</p>}
+                    <div className="min-w-0 flex-1 border-b border-neutral-100 pb-3 last:border-b-0 last:pb-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-neutral-900">{displayLabel}</span>
+                        <span className="text-[11px] text-neutral-500 tabular-nums">{fmtTimestamp(ev.timestamp)}</span>
+                      </div>
+                      {cleanNote && <p className="mt-0.5 text-xs text-neutral-600">{cleanNote}</p>}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="text-xs text-neutral-500">Queued for printing and dispatch.</p>

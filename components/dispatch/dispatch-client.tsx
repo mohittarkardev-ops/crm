@@ -30,6 +30,7 @@ import { TablePagination } from "@/components/ui/table-pagination";
 import { toast } from "@/components/ui/toaster";
 import {
   bulkMarkPrinted,
+  bulkUpdateDispatchStatus,
   createManualDispatch,
   updateDispatchAddress,
   updateDispatchTracking,
@@ -37,6 +38,7 @@ import {
 import { cn } from "@/lib/cn";
 import {
   DISPATCH_STATUS_LABELS,
+  getAllowedNextStatuses,
   INDIA_POST_SERVICES,
   type DispatchStatus,
   type PostageDispatchRow,
@@ -274,7 +276,16 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
 
   function openTrackingModal(r: PostageDispatchRow) {
     setTrackRow(r);
-    setDispStatus(r.dispatch_status === "pending_print" ? "dispatched" : r.dispatch_status);
+    const nextMap: Record<DispatchStatus, DispatchStatus> = {
+      pending_print: "printed",
+      printed: "packed",
+      packed: "dispatched",
+      dispatched: "in_transit",
+      in_transit: "delivered",
+      delivered: "delivered",
+      returned: "dispatched",
+    };
+    setDispStatus(nextMap[r.dispatch_status] || r.dispatch_status);
     setServType(r.service_type || "India Post - Speed Post");
     setConsignNo(r.consignment_no || "");
     setEventDate(todayIST());
@@ -667,6 +678,27 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
                 <FileText size={12} />
                 Cover Letters
               </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-7 px-2.5 text-[11px]"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  const res = await bulkUpdateDispatchStatus(selectedIds, "packed");
+                  setBusy(false);
+                  if (!res.ok) {
+                    toast(res.error ?? "Could not mark packed.", "error");
+                    return;
+                  }
+                  toast(res.message ?? "Marked packed.");
+                  setSelectedIds([]);
+                  router.refresh();
+                }}
+              >
+                <Package size={12} />
+                Mark Packed
+              </Button>
             </div>
           )}
         </div>
@@ -936,7 +968,7 @@ export function DispatchClient({ initialRows }: { initialRows: PostageDispatchRo
                   <CustomSelect
                     value={dispStatus}
                     onChange={(v) => setDispStatus(v as DispatchStatus)}
-                    options={(Object.keys(DISPATCH_STATUS_LABELS) as DispatchStatus[]).map((k) => ({
+                    options={getAllowedNextStatuses(trackRow.dispatch_status).map((k) => ({
                       value: k,
                       label: DISPATCH_STATUS_LABELS[k],
                     }))}

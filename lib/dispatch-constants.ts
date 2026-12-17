@@ -75,6 +75,51 @@ export const DISPATCH_STATUS_LABELS: Record<DispatchStatus, string> = {
   returned: "Returned / RTO",
 };
 
+export const CUSTOMER_STAGE_LABELS: Record<DispatchStatus, string> = {
+  pending_print: "Order Confirmed & Preparing",
+  printed: "Policy Documents Printed",
+  packed: "Packed & Ready for Dispatch",
+  dispatched: "Dispatched",
+  in_transit: "In Transit",
+  delivered: "Delivered",
+  returned: "Returned / Delivery Attempted",
+};
+
+export const DISPATCH_STAGE_ORDER: Record<DispatchStatus, number> = {
+  pending_print: 0,
+  printed: 1,
+  packed: 2,
+  dispatched: 3,
+  in_transit: 4,
+  delivered: 5,
+  returned: 6,
+};
+
+/**
+ * Returns valid statuses a dispatch record can transition to (forward-only progression,
+ * plus Returned/RTO from dispatched/in_transit, and Re-dispatch from returned).
+ */
+export function getAllowedNextStatuses(current: DispatchStatus): DispatchStatus[] {
+  if (current === "returned") {
+    return ["returned", "dispatched", "in_transit", "delivered"];
+  }
+  if (current === "delivered") {
+    return ["delivered"];
+  }
+  const curRank = DISPATCH_STAGE_ORDER[current] ?? 0;
+  const forward = (["pending_print", "printed", "packed", "dispatched", "in_transit", "delivered"] as DispatchStatus[]).filter(
+    (s) => DISPATCH_STAGE_ORDER[s] >= curRank,
+  );
+  if (current === "dispatched" || current === "in_transit") {
+    forward.push("returned");
+  }
+  return forward;
+}
+
+export function isValidStatusTransition(from: DispatchStatus, to: DispatchStatus): boolean {
+  return getAllowedNextStatuses(from).includes(to);
+}
+
 export const INDIA_POST_SERVICES = [
   "India Post - Speed Post",
   "India Post - Registered Post",

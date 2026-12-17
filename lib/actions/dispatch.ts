@@ -7,9 +7,11 @@ import { audit, dbMessage, done, fail, NOT_ALLOWED, NOT_STAFF } from "@/lib/acti
 import { getStaff } from "@/lib/auth";
 import {
   DISPATCH_STATUS_LABELS,
+  isValidStatusTransition,
   type DispatchHistoryEntry,
   type DispatchStatus,
 } from "@/lib/dispatch-constants";
+import { todayIST } from "@/lib/dates";
 import { can } from "@/lib/rbac/permissions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,26 +88,40 @@ export async function updateDispatchTracking(payload: {
     .maybeSingle();
   if (existing.error || !existing.data) return fail("Dispatch record not found.");
 
+  const currentStatus = (existing.data.dispatch_status as DispatchStatus) || "pending_print";
+  if (!isValidStatusTransition(currentStatus, payload.dispatch_status)) {
+    return fail(
+      `Cannot move backwards from "${DISPATCH_STATUS_LABELS[currentStatus]}" to "${DISPATCH_STATUS_LABELS[payload.dispatch_status]}".`,
+    );
+  }
+
   const nowIso = new Date().toISOString();
-  const eventIso = payload.event_date ? `${payload.event_date}T12:00:00+05:30` : nowIso;
+  const today = todayIST();
+  const eventIso =
+    payload.event_date && payload.event_date < today
+      ? `${payload.event_date}T12:00:00+05:30`
+      : nowIso;
   const history = Array.isArray(existing.data.status_history)
     ? [...(existing.data.status_history as DispatchHistoryEntry[])]
     : [];
 
   const statusLabel = DISPATCH_STATUS_LABELS[payload.dispatch_status] || payload.dispatch_status;
-  history.push({
-    status: payload.dispatch_status,
-    label: statusLabel,
-    note:
-      [
-        cleanConsignment ? `Consignment: ${cleanConsignment}` : "",
-        payload.remarks?.trim() || "",
-      ]
-        .filter(Boolean)
-        .join(" · ") || null,
-    timestamp: eventIso,
-    actor: staff.full_name || "Back Office",
-  });
+  const statusChanged = payload.dispatch_status !== currentStatus;
+  if (statusChanged) {
+    history.push({
+      status: payload.dispatch_status,
+      label: statusLabel,
+      note:
+        [
+          cleanConsignment ? `Consignment: ${cleanConsignment}` : "",
+          payload.remarks?.trim() || "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || null,
+      timestamp: eventIso,
+      actor: staff.full_name || "Back Office",
+    });
+  }
 
   const res = await db
     .from("postage_dispatches")
@@ -184,6 +200,62 @@ export async function bulkMarkPrinted(ids: string[]): Promise<ActionState> {
       ? `Printed PDF generated and marked ${updated} pending item(s) as Printed.`
       : "Printed PDF generated.",
   );
+}
+
+export async function bulkUpdateDispatchStatus(
+  ids: string[],
+  nextStatus: DispatchStatus,
+): Promise<ActionState> {
+  const { staff } = await getStaff();
+  if (!staff) return fail(NOT_STAFF);
+  if (!can(staff, "claims.view") && !can(staff, "policies.edit") && !can(staff, "masters.manage")) {
+    return fail(NOT_ALLOWED);
+  }
+  const validIds = ids.filter((id) => UUID.test(id));
+  if (validIds.length === 0) return fail("Select at least one dispatch record.");
+
+  const db = await createClient();
+  const rowsRes = await db
+    .from("postage_dispatches")
+    .select("id, dispatch_status, printed_at, dispatched_at, delivered_at, status_history")
+    .in("id", validIds);
+  if (rowsRes.error) return fail(dbMessage(rowsRes.error));
+
+  const nowIso = new Date().toISOString();
+  const label = DISPATCH_STATUS_LABELS[nextStatus] || nextStatus;
+  let updated = 0;
+
+  for (const r of rowsRes.data ?? []) {
+    const cur = (r.dispatch_status as DispatchStatus) || "pending_print";
+    if (cur === nextStatus || !isValidStatusTransition(cur, nextStatus)) continue;
+    const history = Array.isArray(r.status_history) ? [...(r.status_history as DispatchHistoryEntry[])] : [];
+    history.push({
+      status: nextStatus,
+      label,
+      note: null,
+      timestamp: nowIso,
+      actor: staff.full_name || "Back Office",
+    });
+    const up = await db
+      .from("postage_dispatches")
+      .update({
+        dispatch_status: nextStatus,
+        printed_at: nextStatus === "printed" && !r.printed_at ? nowIso : r.printed_at,
+        dispatched_at:
+          ["dispatched", "in_transit", "delivered"].includes(nextStatus) && !r.dispatched_at
+            ? nowIso
+            : r.dispatched_at,
+        delivered_at: nextStatus === "delivered" ? nowIso : r.delivered_at,
+        status_history: history,
+        updated_at: nowIso,
+      })
+      .eq("id", r.id);
+    if (!up.error) updated += 1;
+  }
+
+  revalidatePath("/dispatch");
+  if (updated === 0) return fail(`No selected items could advance to ${label}.`);
+  return done(`Marked ${updated} article(s) as ${label}.`);
 }
 
 export async function createManualDispatch(payload: {
